@@ -15,7 +15,7 @@ import { connect as netConnect } from 'node:net'
 import { createRequire } from 'node:module'
 import { homedir, hostname, networkInterfaces } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { Transform } from 'node:stream'
+import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
@@ -2376,36 +2376,22 @@ function hostHeaderOk(req) {
   return req.headers['x-dsh-nearby'] === '1'
 }
 
-/**
- * Ask the composition's own trust fence before touching anything.
- *
- * `webServer.register` hands out a route with no caller check, so any local
- * process — or a cross-site request from a page the user happens to have open —
- * could drive it. `connection.requestRejection` is the check DSH already runs
- * for its own API: its Host/Origin fence defeats DNS rebinding and cross-site
- * calls, and its browser authentication covers the login token. It answers
- * 401/403, or undefined for a request it would admit.
- *
- * Hosts older than that service simply do not publish it, and then every route
- * behaves exactly as before — the caller header below stays as a second,
- * cheap fence for the mutating endpoints.
- *
- * @returns true when the request was refused and the response is already owned.
- */
-function hostRejection(ctx, req, res) {
-  let connection
-  try {
-    connection = typeof ctx.get === 'function' ? ctx.get('connection') : undefined
-  } catch {
-    return false
-  }
-  const gate = connection && connection.requestRejection
-  if (typeof gate !== 'function') return false
+// Mobile requests arrive with the paired host's browser session. The bridge
+// forwards JSON bodies but cannot set the desktop panel's custom header.
+function hostRejection(ctx, req, res, required = false) {
   let rejection
   try {
-    rejection = gate.call(connection, req)
+    const connection = ctx.get?.('connection')
+    if (typeof connection?.admit === 'function') {
+      const admission = connection.admit(req)
+      rejection = admission?.peer ? undefined : (admission?.rejection ?? 403)
+    } else if (typeof connection?.requestRejection === 'function') {
+      rejection = connection.requestRejection(req)
+    } else if (required) {
+      rejection = 503
+    }
   } catch {
-    return false
+    rejection = 503
   }
   if (rejection === undefined) return false
   res.statusCode = rejection
@@ -2447,12 +2433,12 @@ async function hostQr(req, res) {
   sendJson(res, 200, { ok: true, code: room.code, dataUrl: room.qrCache })
 }
 
-async function hostOpen(req, res) {
+async function hostOpen(req, res, mobile = false) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -2483,12 +2469,12 @@ async function hostRelay(req, res) {
   sendJson(res, 200, relaySnapshot())
 }
 
-async function hostClose(req, res) {
+async function hostClose(req, res, mobile = false) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -2522,12 +2508,12 @@ async function hostShare(req, res) {
   }
 }
 
-async function hostShareCard(req, res) {
+async function hostShareCard(req, res, mobile = false) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -2555,12 +2541,12 @@ async function hostShareCard(req, res) {
   }
 }
 
-async function hostNearby(req, res) {
+async function hostNearby(req, res, mobile = false) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -2750,12 +2736,12 @@ async function hostSharePack(req, res) {
 
 /* 本地插件：整包放进房间 / 装回本机 */
 
-async function hostLocalPlugins(req, res) {
+async function hostLocalPlugins(req, res, mobile = false) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -2767,12 +2753,12 @@ async function hostLocalPlugins(req, res) {
   }
 }
 
-async function hostShareLocalPlugin(req, res) {
+async function hostShareLocalPlugin(req, res, mobile = false) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -2842,12 +2828,12 @@ async function hostInstallLocalPlugin(req, res) {
 
 /* 分享码：按 4 位房间码在附近找房间 */
 
-async function hostMatchRoom(req, res) {
+async function hostMatchRoom(req, res, mobile = false) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -2891,12 +2877,12 @@ async function hostMatchRoom(req, res) {
   })
 }
 
-async function hostNote(req, res) {
+async function hostNote(req, res, mobile = false) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -3293,6 +3279,71 @@ function buildTools() {
   ]
 }
 
+const MOBILE_PREFIX = '/api/dsh-nearby/mobile/'
+const MOBILE_UPLOAD_BYTES = 1024 * 1024
+const MOBILE_DOWNLOAD_BYTES = 8 * 1024 * 1024
+
+function mobileState(_req, res) {
+  const snapshot = roomSnapshot()
+  if (!snapshot) return sendJson(res, 200, { ok: true, room: null, defaultHostName: defaultHostName() })
+  const { code, name, expiresAt, onlineCount, joinUrl, relay, items } = snapshot
+  sendJson(res, 200, {
+    ok: true,
+    defaultHostName: defaultHostName(),
+    room: {
+      code, name, expiresAt, onlineCount, joinUrl, relay: relay && { state: relay.state },
+      items: items.map(({ id, kind, title, from, size, text, preview }) => ({ id, kind, title, from, size, text, preview })),
+    },
+  })
+}
+
+async function mobileUpload(req, res) {
+  const activeRoom = room
+  if (!activeRoom) return sendJson(res, 409, { ok: false, error: 'no-room' })
+  if (Number(req.headers['content-length']) > MOBILE_UPLOAD_BYTES * 4 / 3 + 8192) {
+    return sendJson(res, 413, { ok: false, error: '文件超过 1 MiB' })
+  }
+  let body
+  try {
+    body = await readJsonBody(req, Math.ceil(MOBILE_UPLOAD_BYTES * 4 / 3) + 8192)
+  } catch {
+    return sendJson(res, 400, { ok: false, error: 'bad-request' })
+  }
+  if (typeof body?.base64 !== 'string') return sendJson(res, 400, { ok: false, error: 'bad-request' })
+  const data = Buffer.from(body.base64, 'base64')
+  if (data.length > MOBILE_UPLOAD_BYTES) return sendJson(res, 413, { ok: false, error: '文件超过 1 MiB' })
+  if (data.toString('base64') !== body.base64) return sendJson(res, 400, { ok: false, error: 'bad-request' })
+  if (room !== activeRoom) return sendJson(res, 409, { ok: false, error: 'no-room' })
+  const stream = Readable.from([data])
+  stream.headers = { 'content-length': String(data.length) }
+  const item = await receiveFile(activeRoom, stream, {
+    name: typeof body.name === 'string' ? body.name : 'file', dir: 'to-guests', from: activeRoom.hostName,
+  })
+  sendJson(res, 200, { ok: true, item: publicItem(item) })
+}
+
+async function mobileDownload(req, res) {
+  const id = new URL(req.url, 'http://localhost').searchParams.get('id')
+  const item = room?.items.find((entry) => entry.id === id)
+  if (!item?.path || !['file', 'skill', 'plugin'].includes(item.kind)) {
+    return sendJson(res, 404, { ok: false, error: '文件不在当前房间' })
+  }
+  if (item.size > MOBILE_DOWNLOAD_BYTES) return sendJson(res, 413, { ok: false, error: '文件超过 8 MiB' })
+  const data = await fsp.readFile(item.path)
+  if (data.length > MOBILE_DOWNLOAD_BYTES) return sendJson(res, 413, { ok: false, error: '文件超过 8 MiB' })
+  sendJson(res, 200, { ok: true, name: item.name, base64: data.toString('base64') })
+}
+
+const mobileRoutes = [
+  ['state', 'GET', mobileState], ['qr', 'GET', hostQr],
+  ['nearby', 'GET', hostNearby], ['match-room', 'GET', hostMatchRoom],
+  ['open', 'POST', hostOpen], ['close', 'POST', hostClose],
+  ['note', 'POST', hostNote], ['share-card', 'POST', hostShareCard],
+  ['local-plugins', 'GET', hostLocalPlugins], ['share-local-plugin', 'POST', hostShareLocalPlugin],
+  ['upload', 'POST', mobileUpload], ['download', 'GET', mobileDownload],
+]
+
+export const name = 'dsh-nearby'
 export const inject = ['webServer', 'tools']
 
 export function apply(ctx) {
@@ -3340,6 +3391,25 @@ export function apply(ctx) {
         },
       }),
     )
+  }
+
+  for (const [route, method, handler] of mobileRoutes) {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact',
+      path: MOBILE_PREFIX + route,
+      handler: async (req, res) => {
+        if (hostRejection(ctx, req, res, true)) return
+        if (req.method !== method) return sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+        if (method === 'POST' && !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
+          return sendJson(res, 415, { ok: false, error: 'json-required' })
+        }
+        try {
+          await handler(req, res, true)
+        } catch (error) {
+          sendJson(res, error?.code === 'ROOM_FULL' ? 507 : 500, { ok: false, error: errText(error) })
+        }
+      },
+    }))
   }
 
   try {

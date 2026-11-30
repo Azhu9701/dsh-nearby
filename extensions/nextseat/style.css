@@ -1,0 +1,37 @@
+:root {
+  color-scheme: light dark;
+  --bg: var(--dsh-theme-background, Canvas);
+  --surface: var(--dsh-theme-surface, Canvas);
+  --text: var(--dsh-theme-text, CanvasText);
+  --muted: var(--dsh-theme-text-secondary, GrayText);
+  --line: var(--dsh-theme-border, GrayText);
+  --accent: var(--dsh-theme-primary, LinkText);
+  --danger: var(--dsh-theme-danger, #c94c49);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+main { max-width: 620px; margin: 0 auto; padding: 12px 16px 24px; }
+section { margin: 10px 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+header, .split, .links { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.links { justify-content: flex-start; flex-wrap: wrap; }
+h2 { margin: 0 0 8px; font-size: 18px; overflow-wrap: anywhere; }
+p { margin: 4px 0 10px; color: var(--muted); overflow-wrap: anywhere; }
+form, label { display: grid; gap: 8px; }
+form { margin: 8px 0; }
+label { margin: 4px 0; }
+.check { display: flex; align-items: center; }
+input, textarea, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 40px; }
+input:not([type=checkbox]), textarea { width: 100%; }
+input[type=checkbox] { min-height: auto; }
+button, summary { cursor: pointer; }
+button { justify-self: start; }
+button:disabled { opacity: .6; cursor: default; }
+.primary, a { color: var(--accent); }
+.primary { border-color: var(--accent); font-weight: 600; }
+.danger, #message[data-error=true] { color: var(--danger); }
+ul { list-style: none; padding: 0; margin: 0; }
+li { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+li p { white-space: pre-wrap; }
+#qr { display: block; max-width: 100%; height: auto; margin: 12px auto 0; padding: 8px; background: white; border-radius: 8px; }
+#relay-state:empty, #match-result:empty, #nearby:empty { display: none; }

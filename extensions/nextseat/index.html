@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>邻座 NextSeat</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<main>
+  <header><p id="status" role="status">正在连接已配对的电脑…</p><button id="refresh" type="button">刷新</button></header>
+  <p id="message" role="alert" hidden></p>
+  <section id="idle" hidden>
+    <h2>开一间房</h2>
+    <form id="open">
+      <label>房间名称 <input name="name" maxlength="48" placeholder="可选"></label>
+      <label class="check"><input name="relay" type="checkbox"> 启用远程访客链接</label>
+      <button class="primary">开房</button>
+    </form>
+  </section>
+  <section id="room" hidden>
+    <div class="split"><h2 id="room-name"></h2><button id="close" class="danger" type="button">关房</button></div>
+    <p id="room-info"></p>
+    <p id="relay-state"></p>
+    <div class="links"><a id="room-link" hidden>打开访客页</a><button id="show-qr" type="button" aria-expanded="false">二维码</button></div>
+    <label id="link-label" hidden>访客链接 <input id="join-url" readonly></label>
+    <img id="qr" alt="访客扫码入房" width="200" height="200" hidden>
+  </section>
+  <section id="share" hidden>
+    <h2>分享到房间</h2>
+    <button id="upload" type="button">选手机文件（每个 ≤ 1 MiB）</button>
+    <form id="note"><label>留言 <input name="text" required maxlength="2000"></label><button>发送</button></form>
+    <details><summary>分享提示词</summary>
+      <form id="card"><label>标题 <input name="title" required maxlength="120"></label>
+      <label>提示词 <textarea name="body" required maxlength="20000" rows="4"></textarea></label><button>分享提示词</button></form>
+    </details>
+    <details id="plugins"><summary>分享电脑上的本地插件</summary><ul id="plugin-list"></ul></details>
+  </section>
+  <section id="feed" hidden><h2>房间内容</h2><ul id="items"></ul></section>
+  <section>
+    <h2>加入附近房间</h2>
+    <form id="match"><label>4 位房间码或访客链接 <input name="code" required maxlength="2048" autocomplete="off" autocapitalize="none"></label><button>查找房间</button></form>
+    <p id="match-result" aria-live="polite"></p>
+    <ul id="nearby"></ul>
+  </section>
+</main>
+</body>
+</html>

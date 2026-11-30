@@ -1,15 +1,21 @@
 {
   "name": "dsh-nearby",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "description": "邻座 NextSeat：同一 Wi-Fi 下的临时分享房间（文件 / 提示词卡片 / 技能包），带就近自动发现。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
+  "dshMobileExtensions": "extensions",
+  "dshMobileDataServices": [
+    { "service": "dsh-nearby", "allow": ["/api/dsh-nearby/mobile/"] }
+  ],
   "files": [
+    "extensions/**",
     "index.js",
     "client.js",
     "guest.html",

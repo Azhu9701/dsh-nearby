@@ -73,6 +73,12 @@ Reload when prompted (or press the refresh button in the sidebar), then open the
 
 ![Demo](assets/demo.gif)
 
+### Use NextSeat in the DSH mobile app
+
+On your paired computer, install NextSeat 0.8.0 or later and a version of the [DSH mobile plugin](https://github.com/WNLUO/dsh-mobile-plugin) that supports third-party extensions. On your phone, open **Settings → Extensions** and install **NextSeat** from the available list. Use it to manage rooms on that computer, find nearby rooms and share files, prompt cards and local plugin packages. Enable the remote guest link when people outside the LAN need access.
+
+The mobile extension can send files up to 1 MiB and save files up to 8 MiB. Use the guest page for larger files. Install plugins and skills on the computer.
+
 ### Share plugins: one code, a whole setup
 
 Anyone in the room can hand over the plugin set they tuned, not just files:
