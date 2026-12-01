@@ -10,41 +10,109 @@
 </head>
 <body>
 <main>
-  <header><p id="status" role="status">正在连接已配对的电脑…</p><button id="refresh" type="button">刷新</button></header>
-  <p id="message" role="alert" hidden></p>
-  <section id="idle" hidden>
-    <h2>开一间房</h2>
-    <form id="open">
-      <label>房间名称 <input name="name" maxlength="48" placeholder="可选"></label>
-      <label class="check"><input name="relay" type="checkbox"> 启用远程访客链接</label>
-      <button class="primary">开房</button>
-    </form>
+  <section class="device" aria-labelledby="host-name">
+    <div class="split">
+      <div>
+        <p id="device-label" class="device-label">App 所选电脑</p>
+        <h1 id="host-name">已配对的电脑</h1>
+      </div>
+      <button id="refresh" type="button">刷新</button>
+    </div>
+    <p id="status" role="status">正在连接已配对的电脑…</p>
+    <p>通过 DSH App 的配对连接分享。要换电脑，请返回并重新打开邻座，在 App 里选择设备。</p>
   </section>
-  <section id="room" hidden>
-    <div class="split"><h2 id="room-name"></h2><button id="close" class="danger" type="button">关房</button></div>
-    <p id="room-info"></p>
-    <p id="relay-state"></p>
-    <div class="links"><a id="room-link" hidden>打开访客页</a><button id="show-qr" type="button" aria-expanded="false">二维码</button></div>
-    <label id="link-label" hidden>访客链接 <input id="join-url" readonly></label>
-    <img id="qr" alt="访客扫码入房" width="200" height="200" hidden>
+
+  <p id="message" role="status" hidden></p>
+
+  <section aria-labelledby="share-title">
+    <h2 id="share-title">分享内容</h2>
+    <p id="upgrade" hidden>升级这台电脑上的邻座，即可使用电脑收件箱和更多分享类型。当前版本支持分享到房间。</p>
+    <fieldset id="destinations" aria-describedby="audience" disabled>
+      <legend>发送到</legend>
+      <label class="destination" id="inbox-option">
+        <input id="to-inbox" name="destination" type="radio" value="inbox" checked>
+        <span><strong>这台电脑的收件箱</strong><small>这台电脑的邻座里可见，房间访客看不到</small></span>
+      </label>
+      <label class="destination" id="room-option">
+        <input id="to-room" name="destination" type="radio" value="room" disabled>
+        <span><strong id="room-option-name">当前房间</strong><small id="room-option-hint">开房后可选，房间访客可见</small></span>
+      </label>
+    </fieldset>
+    <p id="audience" aria-live="polite"></p>
+    <fieldset id="composer" aria-label="分享内容" disabled>
+      <form id="note">
+        <label>留言 <textarea name="text" rows="2" required maxlength="2000"></textarea></label>
+        <button class="primary">发送留言</button>
+      </form>
+      <div class="file-actions">
+        <button id="upload" type="button" aria-describedby="upload-limit">选取手机文件</button>
+        <small id="upload-limit">每个文件最多 8 MiB</small>
+      </div>
+      <div id="upload-status" hidden>
+        <p id="upload-label" role="status"></p>
+        <progress id="upload-progress" aria-label="文件上传进度"></progress>
+      </div>
+      <details>
+        <summary>提示词卡片</summary>
+        <form id="card">
+          <label>标题 <input name="title" required maxlength="120"></label>
+          <label>提示词 <textarea name="body" required maxlength="20000" rows="4"></textarea></label>
+          <label>标签（可选，用逗号分隔） <input name="tags" maxlength="250"></label>
+          <button>分享提示词</button>
+        </form>
+      </details>
+      <details id="skills" hidden><summary>电脑上的技能</summary><ul id="skill-list"></ul></details>
+      <details id="plugins"><summary>电脑上的本地插件</summary><ul id="plugin-list"></ul></details>
+      <details id="packs" hidden>
+        <summary>插件组合</summary>
+        <form id="pack">
+          <ul id="pack-list"></ul>
+          <button id="share-pack" disabled>分享所选插件</button>
+        </form>
+      </details>
+    </fieldset>
   </section>
-  <section id="share" hidden>
-    <h2>分享到房间</h2>
-    <button id="upload" type="button">选手机文件（每个 ≤ 1 MiB）</button>
-    <form id="note"><label>留言 <input name="text" required maxlength="2000"></label><button>发送</button></form>
-    <details><summary>分享提示词</summary>
-      <form id="card"><label>标题 <input name="title" required maxlength="120"></label>
-      <label>提示词 <textarea name="body" required maxlength="20000" rows="4"></textarea></label><button>分享提示词</button></form>
-    </details>
-    <details id="plugins"><summary>分享电脑上的本地插件</summary><ul id="plugin-list"></ul></details>
+
+  <section id="feed" aria-labelledby="feed-title" hidden>
+    <h2 id="feed-title"></h2>
+    <ul id="items"></ul>
   </section>
-  <section id="feed" hidden><h2>房间内容</h2><ul id="items"></ul></section>
-  <section>
-    <h2>加入附近房间</h2>
-    <form id="match"><label>4 位房间码或访客链接 <input name="code" required maxlength="2048" autocomplete="off" autocapitalize="none"></label><button>查找房间</button></form>
+
+  <details class="panel">
+    <summary>访客房间管理</summary>
+    <fieldset id="room-controls" aria-label="访客房间管理" disabled>
+      <p id="room-loading">正在读取所选电脑的房间…</p>
+      <form id="open" hidden>
+        <label>房间名称（可选） <input name="name" maxlength="48"></label>
+        <label class="check"><input name="relay" type="checkbox"> 启用远程访客链接</label>
+        <button class="primary">开房</button>
+      </form>
+      <div id="room" hidden>
+        <div class="split"><h2 id="room-name"></h2><button id="close" class="danger" type="button">关房</button></div>
+        <p id="room-info"></p>
+        <p id="relay-state"></p>
+        <div class="links">
+          <a id="room-link" rel="noopener noreferrer" hidden>打开访客页</a>
+          <button id="show-qr" type="button" aria-controls="qr" aria-expanded="false">二维码</button>
+        </div>
+        <label id="link-label" hidden>访客链接 <input id="join-url" readonly></label>
+        <img id="qr" alt="访客扫码入房" width="200" height="200" hidden>
+      </div>
+    </fieldset>
+  </details>
+
+  <details class="panel" id="nearby-panel">
+    <summary>附近房间与房间码</summary>
+    <p>房间码查找所选电脑附近的房间。打开局域网访客链接时，手机要连到房间所在的局域网。跨网络访问需要房主提供远程访客链接。</p>
+    <fieldset id="nearby-controls" aria-label="查找房间" disabled>
+      <form id="match">
+        <label>4 位房间码或访客链接 <input name="code" required maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <button>查找房间</button>
+      </form>
+    </fieldset>
     <p id="match-result" aria-live="polite"></p>
     <ul id="nearby"></ul>
-  </section>
+  </details>
 </main>
 </body>
 </html>

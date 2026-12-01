@@ -19,6 +19,7 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
+import { createRemoteInbox } from './remote-inbox.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const requireCjs = createRequire(import.meta.url)
@@ -36,6 +37,7 @@ const MAX_CARD_TITLE = 120
 const MAX_TAGS = 10
 const MAX_NOTE_CHARS = 2000
 const ONLINE_WINDOW_MS = 45_000
+const remoteInbox = createRemoteInbox(join(ROOT, 'remote-inbox'), MAX_ITEMS)
 
 /** @type {null | Room} */
 let room = null
@@ -508,7 +510,19 @@ function nearbySnapshot() {
   }
 }
 
-async function openRoom({ hostName, name, minutes, relay = false } = {}) {
+let openingRoom = false
+
+async function openRoom(options = {}) {
+  if (openingRoom) throw shareError('room-opening', 409)
+  openingRoom = true
+  try {
+    return await createRoom(options)
+  } finally {
+    openingRoom = false
+  }
+}
+
+async function createRoom({ hostName, name, minutes, relay = false }) {
   await closeRoom('reopen')
 
   const code = String(randomInt(1000, 10000))
@@ -519,6 +533,7 @@ async function openRoom({ hostName, name, minutes, relay = false } = {}) {
   await fsp.mkdir(join(dir, 'cards'), { recursive: true })
 
   const r = {
+    id: randomBytes(12).toString('hex'),
     code,
     token,
     dir,
@@ -1028,8 +1043,8 @@ function makeHasher() {
   }
 }
 
-async function receiveFile(r, req, { name, dir, from }) {
-  if (room !== r) {
+async function receiveFile(r, req, { name, dir, from, isAvailable = () => room === r }) {
+  if (!isAvailable()) {
     const err = new Error('room-closed')
     err.code = 'ROOM_CLOSED'
     throw err
@@ -1053,8 +1068,15 @@ async function receiveFile(r, req, { name, dir, from }) {
   const tmpPath = finalPath + '.part'
   const hasher = makeHasher()
   try {
-    await pipeline(req, hasher.stream, createWriteStream(tmpPath))
+    await pipeline(req, hasher.stream, createWriteStream(tmpPath, { mode: 0o600, flags: 'wx' }))
+    if (!isAvailable()) throw Object.assign(new Error('room-closed'), { code: 'ROOM_CLOSED' })
     await fsp.rename(tmpPath, finalPath)
+    if (!isAvailable() || r.items.length >= MAX_ITEMS) {
+      await fsp.rm(finalPath, { force: true })
+      throw !isAvailable()
+        ? Object.assign(new Error('room-closed'), { code: 'ROOM_CLOSED' })
+        : Object.assign(new Error('room-full'), { code: 'ROOM_FULL' })
+    }
   } catch (err) {
     await fsp.rm(tmpPath, { force: true }).catch(() => {})
     throw err
@@ -1075,7 +1097,7 @@ async function receiveFile(r, req, { name, dir, from }) {
   return item
 }
 
-function addCard(r, cardInput, { dir, from }) {
+function addCard(r, cardInput, { dir, from, persist = true }) {
   if (r.items.length >= MAX_ITEMS) {
     const err = new Error('room-full')
     err.code = 'ROOM_FULL'
@@ -1098,11 +1120,13 @@ function addCard(r, cardInput, { dir, from }) {
     from,
   }
   r.items.push(item)
-  const payload = JSON.stringify({ ...item, at: new Date(item.at).toISOString() }, null, 2)
-  void fsp
-    .writeFile(join(r.dir, 'cards', `${id}.json`), payload + '\n')
-    .catch(() => {})
+  if (persist) persistRoomCard(r, item)
   return item
+}
+
+function persistRoomCard(r, item) {
+  const payload = JSON.stringify({ ...item, at: new Date(item.at).toISOString() }, null, 2)
+  void fsp.writeFile(join(r.dir, 'cards', `${item.id}.json`), payload + '\n').catch(() => {})
 }
 
 function addNote(r, text, from) {
@@ -2413,10 +2437,16 @@ async function hostState(req, res) {
   })
 }
 
-async function hostQr(req, res) {
+async function hostQr(req, res, mobile = false) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
+  }
+  if (mobile) {
+    const query = new URL(req.url, 'http://localhost').searchParams
+    if (query.has('hostId') || query.has('roomId')) {
+      resolveMobileTarget({ hostId: query.get('hostId'), scope: 'room', roomId: query.get('roomId') })
+    }
   }
   if (!room) {
     sendJson(res, 404, { ok: false, error: 'no-room' })
@@ -2449,10 +2479,15 @@ async function hostOpen(req, res, mobile = false) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
+  if (mobile && Object.hasOwn(body ?? {}, 'hostId')) {
+    requireMobileHost(body.hostId)
+    if (room) throw shareError('room-already-open', 409)
+  }
   try {
     await openRoom({ hostName: body.hostName, name: body.name, minutes: body.minutes, relay: body.relay === true })
     sendJson(res, 200, { ok: true, room: roomSnapshot() })
   } catch (err) {
+    if (err.code === 'room-opening') return sendJson(res, 409, { ok: false, error: 'room-opening' })
     sendJson(res, 500, {
       ok: false,
       error: 'open-failed',
@@ -2477,6 +2512,12 @@ async function hostClose(req, res, mobile = false) {
   if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
+  }
+  if (mobile) {
+    const body = await readMobileBody(req, 8192)
+    if (Object.hasOwn(body, 'hostId') || Object.hasOwn(body, 'roomId')) {
+      resolveMobileTarget({ hostId: body.hostId, scope: 'room', roomId: body.roomId })
+    }
   }
   await closeRoom('host')
   sendJson(res, 200, { ok: true })
@@ -2555,12 +2596,12 @@ async function hostNearby(req, res, mobile = false) {
 
 /* 插件包：导出 / 预览 / 装回 / 放进房间 */
 
-async function hostPlugins(req, res) {
+async function hostPlugins(req, res, mobile = false) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -2747,6 +2788,7 @@ async function hostLocalPlugins(req, res, mobile = false) {
   }
   try {
     const out = await localBundles(hostCtx)
+    if (mobile) out.entries = out.entries.map(({ name, version, title, description, files, bytes }) => ({ name, version, title, description, files, bytes }))
     sendJson(res, 200, { ok: true, ...out })
   } catch (err) {
     sendJson(res, 500, { ok: false, error: 'list-failed', detail: String(err && err.message) })
@@ -2906,12 +2948,12 @@ async function hostNote(req, res, mobile = false) {
   }
 }
 
-async function hostSkills(req, res) {
+async function hostSkills(req, res, mobile = false) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (!hostHeaderOk(req)) {
+  if (!mobile && !hostHeaderOk(req)) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
@@ -3283,18 +3325,211 @@ const MOBILE_PREFIX = '/api/dsh-nearby/mobile/'
 const MOBILE_UPLOAD_BYTES = 1024 * 1024
 const MOBILE_DOWNLOAD_BYTES = 8 * 1024 * 1024
 
-function mobileState(_req, res) {
+function mobileItem(item) {
+  const { id, kind, title, name, from, size, text, preview, at, dir, tags } = publicItem(item)
+  return { id, kind, title, name, from, size, text, preview, at, dir, tags }
+}
+
+function fullMobileItem(item) {
+  return { ...mobileItem(item), text: item.text, card: item.card, pack: item.pack }
+}
+
+async function inboxSnapshot() {
+  const items = await remoteInbox.list()
+  return { itemCount: items.length, items: items.map(mobileItem) }
+}
+
+async function mobileState(_req, res) {
+  const inbox = await inboxSnapshot()
   const snapshot = roomSnapshot()
-  if (!snapshot) return sendJson(res, 200, { ok: true, room: null, defaultHostName: defaultHostName() })
-  const { code, name, expiresAt, onlineCount, joinUrl, relay, items } = snapshot
-  sendJson(res, 200, {
-    ok: true,
-    defaultHostName: defaultHostName(),
-    room: {
-      code, name, expiresAt, onlineCount, joinUrl, relay: relay && { state: relay.state },
-      items: items.map(({ id, kind, title, from, size, text, preview }) => ({ id, kind, title, from, size, text, preview })),
-    },
+  const current = snapshot && {
+    id: room.id, code: snapshot.code, name: snapshot.name, expiresAt: snapshot.expiresAt,
+    onlineCount: snapshot.onlineCount, joinUrl: snapshot.joinUrl,
+    relay: snapshot.relay && { state: snapshot.relay.state }, items: room.items.slice().reverse().map(mobileItem),
+  }
+  sendJson(res, 200, { ok: true, hostId: INSTANCE_ID, defaultHostName: defaultHostName(), room: current, inbox })
+}
+
+function shareError(code, status) {
+  return Object.assign(new Error(code), { code, status })
+}
+
+function requireMobileHost(hostId) {
+  if (hostId !== INSTANCE_ID) throw shareError('host-changed', 409)
+}
+
+function resolveMobileTarget(target) {
+  if (!target || !['inbox', 'room'].includes(target.scope)) throw shareError('bad-target', 400)
+  requireMobileHost(target.hostId)
+  if (target.scope === 'inbox') return null
+  if (!room || room.id !== target.roomId) throw shareError('room-changed', 409)
+  return room
+}
+
+async function writeToMobileTarget(target, createItem) {
+  const selected = resolveMobileTarget(target)
+  if (!selected) return remoteInbox.add((bucket) => createItem(bucket, () => true))
+  if (selected.items.length >= MAX_ITEMS) throw shareError('room-full', 507)
+  const item = await createItem({ dir: selected.dir, relay: selected.relay, items: [] }, () => room === selected)
+  if (room !== selected || selected.items.length >= MAX_ITEMS) {
+    if (item.path) await fsp.rm(item.path, { force: true })
+    if (room !== selected) throw shareError('room-changed', 409)
+    throw shareError('room-full', 507)
+  }
+  selected.items.push(item)
+  if (item.kind === 'card') persistRoomCard(selected, item)
+  return item
+}
+
+async function readMobileBody(req, limit = 96 * 1024) {
+  if (Number(req.headers['content-length']) > limit) throw shareError('too-large', 413)
+  let body
+  try {
+    body = await readJsonBody(req, limit)
+  } catch (error) {
+    if (error.code === 'BODY_TOO_LARGE') throw shareError('too-large', 413)
+    throw shareError('bad-request', 400)
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw shareError('bad-request', 400)
+  return body
+}
+
+async function mobileSend(req, res) {
+  const body = await readMobileBody(req)
+  const { target, kind } = body
+  const selected = resolveMobileTarget(target)
+  const from = selected?.hostName || '手机'
+  const item = await writeToMobileTarget(target, async (bucket) => {
+    let entry
+    switch (kind) {
+      case 'note':
+        if (typeof body.text !== 'string') throw shareError('bad-request', 400)
+        entry = addNote(bucket, body.text, from)
+        break
+      case 'card':
+        if (typeof body.title !== 'string' || typeof body.body !== 'string') throw shareError('bad-request', 400)
+        entry = addCard(bucket, { title: body.title, body: body.body, tags: body.tags, author: from }, { from, dir: 'to-guests', persist: false })
+        break
+      case 'skill':
+        if (typeof body.name !== 'string' || !body.name.trim()) throw shareError('bad-request', 400)
+        entry = await shareSkill(bucket, body.name, from)
+        break
+      case 'plugin':
+        if (typeof body.name !== 'string' || !body.name.trim()) throw shareError('bad-request', 400)
+        entry = await shareLocalPlugin(bucket, body.name, from)
+        break
+      case 'pack': {
+        if (!Array.isArray(body.names) || !body.names.length || body.names.length > MAX_PLUGIN_ENTRIES ||
+          body.names.some((name) => typeof name !== 'string')) throw shareError('bad-request', 400)
+        const wanted = new Set(body.names)
+        const { available, entries } = await collectPlugins(hostCtx)
+        if (!available) throw shareError('plugin-manager-unavailable', 503)
+        const picked = entries.filter((entry) => wanted.delete(entry.name))
+        if (wanted.size) throw shareError('plugin-list-changed', 409)
+        entry = addPack(bucket, encodePluginCode(picked), from)
+        break
+      }
+      default:
+        throw shareError('bad-request', 400)
+    }
+    if (!selected) entry.dir = 'to-inbox'
+    return entry
   })
+  sendJson(res, 200, { ok: true, item: mobileItem(item) })
+}
+
+const MOBILE_PART_BYTES = 384 * 1024
+const MOBILE_UPLOAD_TTL_MS = 10 * 60 * 1000
+const MAX_PENDING_MOBILE_UPLOADS = 4
+const MAX_MOBILE_UPLOAD_RECORDS = 64
+const mobileUploads = new Map()
+
+function pruneMobileUploads() {
+  const now = Date.now()
+  for (const [id, upload] of mobileUploads) {
+    if (!upload.pending && upload.expiresAt <= now) mobileUploads.delete(id)
+  }
+}
+
+async function mobileUploadStart(req, res) {
+  const { target, name, size } = await readMobileBody(req, 8192)
+  resolveMobileTarget(target)
+  if (typeof name !== 'string' || !name.trim() || !Number.isSafeInteger(size) || size < 0) {
+    throw shareError('bad-request', 400)
+  }
+  if (size > MOBILE_DOWNLOAD_BYTES) throw shareError('too-large', 413)
+  pruneMobileUploads()
+  if ([...mobileUploads.values()].filter((upload) => !upload.item).length >= MAX_PENDING_MOBILE_UPLOADS) {
+    throw shareError('upload-busy', 429)
+  }
+  if (mobileUploads.size >= MAX_MOBILE_UPLOAD_RECORDS) {
+    const oldestReceipt = [...mobileUploads].find(([, upload]) => upload.item)
+    if (oldestReceipt) mobileUploads.delete(oldestReceipt[0])
+  }
+  const uploadId = randomBytes(16).toString('hex')
+  mobileUploads.set(uploadId, { target, name: safeName(name), size, parts: [], received: 0, expiresAt: Date.now() + MOBILE_UPLOAD_TTL_MS })
+  sendJson(res, 200, { ok: true, uploadId, partBytes: MOBILE_PART_BYTES })
+}
+
+function getMobileUpload(id) {
+  pruneMobileUploads()
+  const upload = mobileUploads.get(id)
+  if (!upload) throw shareError('upload-expired', 404)
+  return upload
+}
+
+async function mobileUploadPart(req, res) {
+  const { uploadId, offset, base64 } = await readMobileBody(req, MOBILE_PART_BYTES * 4 / 3 + 4096)
+  const upload = getMobileUpload(uploadId)
+  resolveMobileTarget(upload.target)
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset % MOBILE_PART_BYTES !== 0 ||
+    offset >= upload.size || offset > upload.received || typeof base64 !== 'string') {
+    throw shareError('upload-offset', 409)
+  }
+  if (upload.item) return sendJson(res, 200, { ok: true, received: upload.size })
+  const bytes = Buffer.from(base64, 'base64')
+  if (bytes.length !== Math.min(MOBILE_PART_BYTES, upload.size - offset) || bytes.toString('base64') !== base64) {
+    throw shareError('bad-request', 400)
+  }
+  if (offset < upload.received) {
+    if (!upload.parts[offset / MOBILE_PART_BYTES].equals(bytes)) throw shareError('upload-offset', 409)
+  } else {
+    upload.parts.push(bytes)
+    upload.received += bytes.length
+  }
+  upload.expiresAt = Date.now() + MOBILE_UPLOAD_TTL_MS
+  sendJson(res, 200, { ok: true, received: upload.received })
+}
+
+async function mobileUploadFinish(req, res) {
+  const { uploadId } = await readMobileBody(req, 8192)
+  const upload = getMobileUpload(uploadId)
+  if (upload.item) return sendJson(res, 200, { ok: true, item: upload.item })
+  if (upload.received !== upload.size) throw shareError('upload-incomplete', 409)
+  if (!upload.pending) {
+    const selected = resolveMobileTarget(upload.target)
+    upload.pending = writeToMobileTarget(upload.target, (bucket, isAvailable) => {
+      const stream = Readable.from(upload.parts)
+      stream.headers = { 'content-length': String(upload.size) }
+      return receiveFile(bucket, stream, {
+        name: upload.name, dir: selected ? 'to-guests' : 'to-inbox',
+        from: selected?.hostName || '手机', isAvailable,
+      })
+    }).then((item) => {
+      upload.item = mobileItem(item)
+      upload.parts = []
+      upload.expiresAt = Date.now() + MOBILE_UPLOAD_TTL_MS
+      return upload.item
+    }).finally(() => { upload.pending = null })
+  }
+  sendJson(res, 200, { ok: true, item: await upload.pending })
+}
+
+async function mobileUploadCancel(req, res) {
+  const { uploadId } = await readMobileBody(req, 8192)
+  const upload = mobileUploads.get(uploadId)
+  if (upload && !upload.pending && !upload.item) mobileUploads.delete(uploadId)
+  sendJson(res, 200, { ok: true })
 }
 
 async function mobileUpload(req, res) {
@@ -3322,16 +3557,91 @@ async function mobileUpload(req, res) {
   sendJson(res, 200, { ok: true, item: publicItem(item) })
 }
 
+async function findMobileItem(req, { legacyRoom = false } = {}) {
+  const query = new URL(req.url, 'http://localhost').searchParams
+  const id = query.get('id')
+  if (legacyRoom && !query.has('hostId') && !query.has('scope')) return room?.items.find((item) => item.id === id)
+  const selected = resolveMobileTarget({ hostId: query.get('hostId'), scope: query.get('scope'), roomId: query.get('roomId') })
+  return selected ? selected.items.find((item) => item.id === id) : remoteInbox.get(id)
+}
+
+async function mobileReadItem(req, res) {
+  const item = await findMobileItem(req)
+  if (!item) throw shareError('not-found', 404)
+  sendJson(res, 200, { ok: true, item: fullMobileItem(item) })
+}
+
 async function mobileDownload(req, res) {
-  const id = new URL(req.url, 'http://localhost').searchParams.get('id')
-  const item = room?.items.find((entry) => entry.id === id)
-  if (!item?.path || !['file', 'skill', 'plugin'].includes(item.kind)) {
-    return sendJson(res, 404, { ok: false, error: '文件不在当前房间' })
+  const item = await findMobileItem(req, { legacyRoom: true })
+  if (!item?.path || !['file', 'skill', 'plugin'].includes(item.kind)) throw shareError('not-found', 404)
+  if (item.size > MOBILE_DOWNLOAD_BYTES) throw shareError('too-large', 413)
+  const file = await fsp.open(item.path, 'r')
+  try {
+    const data = Buffer.alloc(item.size + 1)
+    const { bytesRead } = await file.read(data, { length: data.length })
+    if (bytesRead !== item.size) throw shareError('file-changed', 409)
+    sendJson(res, 200, { ok: true, name: item.name, base64: data.subarray(0, bytesRead).toString('base64') })
+  } finally {
+    await file.close()
   }
-  if (item.size > MOBILE_DOWNLOAD_BYTES) return sendJson(res, 413, { ok: false, error: '文件超过 8 MiB' })
-  const data = await fsp.readFile(item.path)
-  if (data.length > MOBILE_DOWNLOAD_BYTES) return sendJson(res, 413, { ok: false, error: '文件超过 8 MiB' })
-  sendJson(res, 200, { ok: true, name: item.name, base64: data.toString('base64') })
+}
+
+async function hostRemoteInbox(_req, res) {
+  sendJson(res, 200, { ok: true, ...await inboxSnapshot() })
+}
+
+async function hostRemoteInboxItem(req, res) {
+  const item = await remoteInbox.get(new URL(req.url, 'http://localhost').searchParams.get('id'))
+  if (!item) throw shareError('not-found', 404)
+  sendJson(res, 200, { ok: true, item: fullMobileItem(item) })
+}
+
+async function hostRemoteInboxFile(req, res) {
+  const item = await remoteInbox.get(new URL(req.url, 'http://localhost').searchParams.get('id'))
+  if (!item?.path) throw shareError('not-found', 404)
+  streamFile(res, item.path, item.name)
+}
+
+async function hostRemoteInboxImport(req, res) {
+  const { id } = await readMobileBody(req, 8192)
+  const item = await remoteInbox.get(id)
+  if (item?.kind !== 'card') throw shareError('not-found', 404)
+  sendJson(res, 200, await importCard(item, 'remote-inbox'))
+}
+
+async function hostRemoteInboxRemove(req, res) {
+  const { id } = await readMobileBody(req, 8192)
+  if (!(await remoteInbox.remove(id))) throw shareError('not-found', 404)
+  sendJson(res, 200, { ok: true })
+}
+
+function scopedRoute(ctx, path, method, handler, mobile) {
+  return ctx.webServer.register({
+    kind: 'exact',
+    path,
+    handler: async (req, res) => {
+      if (hostRejection(ctx, req, res, true)) return
+      if (req.method !== method) return sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+      if (method === 'POST') {
+        if (!mobile && !hostHeaderOk(req)) return sendJson(res, 403, { ok: false, error: 'forbidden' })
+        if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
+          return sendJson(res, 415, { ok: false, error: 'json-required' })
+        }
+      }
+      try {
+        await handler(req, res, mobile)
+      } catch (error) {
+        const known = {
+          ROOM_FULL: [507, 'room-full'], ROOM_CLOSED: [409, 'room-changed'], INBOX_FULL: [507, 'inbox-full'],
+          EMPTY_NOTE: [400, 'empty-note'], EMPTY_CARD: [400, 'empty-card'], TOO_LARGE: [413, 'too-large'],
+          NO_SKILL: [404, 'skill-not-found'], NO_PLUGIN: [404, 'plugin-not-found'], NO_MANAGER: [503, 'plugin-manager-unavailable'],
+          ENOENT: [404, 'not-found'],
+        }
+        const [status, code] = error.status ? [error.status, error.code] : (known[error.code] || [500, 'request-failed'])
+        sendJson(res, status, { ok: false, error: code })
+      }
+    },
+  })
 }
 
 const mobileRoutes = [
@@ -3339,8 +3649,17 @@ const mobileRoutes = [
   ['nearby', 'GET', hostNearby], ['match-room', 'GET', hostMatchRoom],
   ['open', 'POST', hostOpen], ['close', 'POST', hostClose],
   ['note', 'POST', hostNote], ['share-card', 'POST', hostShareCard],
+  ['skills', 'GET', hostSkills], ['plugins', 'GET', hostPlugins],
   ['local-plugins', 'GET', hostLocalPlugins], ['share-local-plugin', 'POST', hostShareLocalPlugin],
+  ['send', 'POST', mobileSend], ['item', 'GET', mobileReadItem],
+  ['upload-start', 'POST', mobileUploadStart], ['upload-part', 'POST', mobileUploadPart],
+  ['upload-finish', 'POST', mobileUploadFinish], ['upload-cancel', 'POST', mobileUploadCancel],
   ['upload', 'POST', mobileUpload], ['download', 'GET', mobileDownload],
+]
+
+const remoteInboxRoutes = [
+  ['', 'GET', hostRemoteInbox], ['/item', 'GET', hostRemoteInboxItem], ['/file', 'GET', hostRemoteInboxFile],
+  ['/import', 'POST', hostRemoteInboxImport], ['/remove', 'POST', hostRemoteInboxRemove],
 ]
 
 export const name = 'dsh-nearby'
@@ -3394,22 +3713,10 @@ export function apply(ctx) {
   }
 
   for (const [route, method, handler] of mobileRoutes) {
-    ctx.effect(() => ctx.webServer.register({
-      kind: 'exact',
-      path: MOBILE_PREFIX + route,
-      handler: async (req, res) => {
-        if (hostRejection(ctx, req, res, true)) return
-        if (req.method !== method) return sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
-        if (method === 'POST' && !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
-          return sendJson(res, 415, { ok: false, error: 'json-required' })
-        }
-        try {
-          await handler(req, res, true)
-        } catch (error) {
-          sendJson(res, error?.code === 'ROOM_FULL' ? 507 : 500, { ok: false, error: errText(error) })
-        }
-      },
-    }))
+    ctx.effect(() => scopedRoute(ctx, MOBILE_PREFIX + route, method, handler, true))
+  }
+  for (const [route, method, handler] of remoteInboxRoutes) {
+    ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/remote-inbox' + route, method, handler, false))
   }
 
   try {
@@ -3432,10 +3739,14 @@ export function apply(ctx) {
 
   ctx.effect(() => {
     startDiscovery()
-    return () => {
+    const sweepUploads = setInterval(pruneMobileUploads, MOBILE_UPLOAD_TTL_MS)
+    sweepUploads.unref?.()
+    return async () => {
+      clearInterval(sweepUploads)
+      mobileUploads.clear()
       stopDiscovery()
-      void closeRoom('dispose', { immediate: true })
-      void shutdownAll()
+      await closeRoom('dispose', { immediate: true })
+      await shutdownAll()
     }
   })
 }

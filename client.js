@@ -1,18 +1,117 @@
 /**
  * 邻座 · NextSeat — client half (DSH web panel).
  *
- * One panel: open a LAN room, show its code + URL + QR, watch who joined,
- * drop files / prompt cards into it, and pull the cards guests hand over
- * into the local prompt library.
+ * Open a room for guests or receive shares from paired devices in the
+ * remote inbox. Prompt cards can be saved to the local prompt library.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-nearby',
   factory(require) {
     const React = require('react')
-    const { useCallback, useEffect, useRef, useState } = React
+    const { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } = React
     const h = React.createElement
 
     const API = '/dsh-nearby/api'
+    const INBOX = '/remote-inbox'
+    const INBOX_LOCALE = 'dsh-nearby.inbox'
+    const INBOX_LABELS = {
+      zh: {
+        title: '远程收件箱',
+        hint: '在手机 App 的邻座选这台电脑，再选「这台电脑的收件箱」发送。',
+        open: '查看收件',
+        close: '收起',
+        refresh: '刷新',
+        loading: '读取收件中…',
+        loadError: '读不到远程收件',
+        empty: '还没有远程收件。',
+        share: '分享',
+        file: '文件',
+        skill: '技能包',
+        plugin: '本地插件包',
+        pack: '插件码',
+        card: '提示词',
+        note: '留言',
+        from: '来自',
+        device: '配对设备',
+        author: '作者',
+        saveFile: '保存文件',
+        saveSkill: '保存技能包',
+        savePlugin: '保存插件包',
+        view: '查看全文',
+        hide: '收起内容',
+        reading: '读取全文中…',
+        readError: '读不到全文',
+        missing: '这条收件已经不在收件箱里',
+        copy: '复制全文',
+        copySuccess: '已复制',
+        previewPack: '预览本机安装',
+        previewPackError: '读不到安装预览',
+        previewPackEmpty: '插件码里没有可预览的项目。',
+        copyError: '复制失败，可以手动选中内容复制',
+        import: '导入提示词库',
+        imported: '已导入提示词库',
+        duplicate: '这张已经导入过了',
+        importError: '导入失败',
+        remove: '删除',
+        removed: '已删除',
+        removeError: '删除失败',
+        confirm: '删除这条收件？',
+        confirmRemove: '确认删除',
+        cancel: '取消',
+      },
+      en: {
+        title: 'Remote inbox',
+        hint: 'In NextSeat on your phone, select this computer and choose Remote inbox to send a share.',
+        open: 'Open inbox',
+        close: 'Collapse',
+        refresh: 'Refresh',
+        loading: 'Loading the inbox…',
+        loadError: 'Could not load the inbox',
+        empty: 'Nothing has arrived yet.',
+        share: 'Share',
+        file: 'File',
+        skill: 'Skill archive',
+        plugin: 'Local plugin archive',
+        pack: 'Plugin code',
+        card: 'Prompt',
+        note: 'Note',
+        from: 'From',
+        device: 'Paired device',
+        author: 'Author',
+        saveFile: 'Save file',
+        saveSkill: 'Save skill archive',
+        savePlugin: 'Save plugin archive',
+        view: 'View full content',
+        hide: 'Collapse content',
+        reading: 'Loading the full content…',
+        readError: 'Could not load the full content',
+        missing: 'This share is no longer in the inbox',
+        copy: 'Copy full content',
+        copySuccess: 'Copied',
+        previewPack: 'Preview local installation',
+        previewPackError: 'Could not load the installation preview',
+        previewPackEmpty: 'This plugin code has no items to preview.',
+        copyError: 'Could not copy. Select the full content to copy it manually.',
+        import: 'Import into prompt library',
+        imported: 'Imported into the prompt library',
+        duplicate: 'This prompt has already been imported',
+        importError: 'Import failed',
+        remove: 'Delete',
+        removed: 'Deleted',
+        removeError: 'Delete failed',
+        confirm: 'Delete this share?',
+        confirmRemove: 'Confirm delete',
+        cancel: 'Cancel',
+      },
+    }
+    const INBOX_KINDS = {
+      file: { icon: '▤', save: 'saveFile' },
+      skill: { icon: '⌘', save: 'saveSkill' },
+      plugin: { icon: '⚙', save: 'savePlugin' },
+      pack: { icon: '⊕', readable: true },
+      card: { icon: '✎', readable: true },
+      note: { icon: '“', readable: true },
+    }
 
     /* ---------------------------------------------------------------- */
     /* helpers                                                          */
@@ -215,6 +314,20 @@ window.__ModuleLoader__.load({
       }
       .dn-acts { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; }
       .dn-empty { color: var(--dsw-alias-label-secondary); font-size: 13px; text-align: center; padding: 22px 0 8px; }
+      .dn-inbox-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+      .dn-inbox-head .dn-hint { margin: 0; }
+      .dn-inbox-head .dn-acts { margin-top: 0; }
+      .dn-inbox-main { margin-top: 8px; }
+      .dn-inbox-content {
+        margin: 8px 0 0; padding: 10px 12px; max-height: 280px; overflow: auto;
+        white-space: pre-wrap; overflow-wrap: anywhere; font: inherit;
+        background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l1); border-radius: 9px;
+      }
+      .dn-inbox-content code { font-family: var(--dsw-alias-font-mono, ui-monospace, Menlo, monospace); }
+      .dn-inbox .dn-btn { text-decoration: none; }
+      .dn-inbox .dn-t1 { margin: 0; }
+      .dn-inbox .dn-meta { overflow-wrap: anywhere; }
+      .dn-inbox .dn-remove { color: var(--dsw-alias-state-error-primary); }
 
       .dn-principles { display: grid; gap: 10px; margin-top: 14px; }
       .dn-principle { display: flex; gap: 10px; font-size: 13px; color: var(--dsw-alias-label-secondary); }
@@ -260,7 +373,304 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function NearbyPanel() {
+    function inboxText(item) {
+      return item?.card?.body ?? item?.pack?.code ?? item?.text
+    }
+
+    function RemoteInbox({ say, copy, subscribe, getLocale, translate }) {
+      const locale = useSyncExternalStore(subscribe, getLocale)
+      const labels = locale.startsWith('zh') ? INBOX_LABELS.zh : INBOX_LABELS.en
+      function t(key) {
+        const value = translate?.(key)
+        return value && value !== key ? value : labels[key]
+      }
+
+      const [open, setOpen] = useState(false)
+      const [items, setItems] = useState(null)
+      const [refreshing, setRefreshing] = useState(false)
+      const [loadFailed, setLoadFailed] = useState(false)
+      const request = useRef(null)
+      const headingId = useId()
+      const contentId = useId()
+
+      const refresh = useCallback(async () => {
+        if (request.current) return
+        const controller = new AbortController()
+        request.current = controller
+        setRefreshing(true)
+        try {
+          const result = await call(INBOX, { signal: controller.signal })
+          if (controller.signal.aborted) return
+          if (!Array.isArray(result.items)) {
+            setLoadFailed(true)
+            return
+          }
+          setItems(result.items)
+          setLoadFailed(false)
+        } catch {
+          if (!controller.signal.aborted) setLoadFailed(true)
+        } finally {
+          if (!controller.signal.aborted) {
+            request.current = null
+            setRefreshing(false)
+          }
+        }
+      }, [])
+
+      useEffect(() => {
+        if (!open) return
+        function refreshVisible() {
+          if (document.visibilityState !== 'hidden') refresh()
+        }
+        refreshVisible()
+        const timer = setInterval(refreshVisible, 15000)
+        document.addEventListener('visibilitychange', refreshVisible)
+        return () => {
+          clearInterval(timer)
+          document.removeEventListener('visibilitychange', refreshVisible)
+          request.current?.abort()
+          request.current = null
+        }
+      }, [open, refresh])
+
+      function removeFromList(id) {
+        // Discard a read that may have started before the deletion completed.
+        request.current?.abort()
+        request.current = null
+        setRefreshing(false)
+        setItems((previous) => previous.filter((item) => item.id !== id))
+      }
+
+      return h(
+        'section',
+        { className: 'dn-card dn-inbox', 'aria-labelledby': headingId },
+        h(
+          'div',
+          { className: 'dn-inbox-head' },
+          h(
+            'div',
+            null,
+            h('h2', { className: 'dn-h2', id: headingId }, t('title'), open && items ? ' · ' + items.length : ''),
+            h('p', { className: 'dn-hint' }, t('hint')),
+          ),
+          h(
+            'div',
+            { className: 'dn-acts' },
+            open
+              ? h('button', { type: 'button', className: 'dn-btn ghost small', disabled: refreshing, onClick: refresh }, t('refresh'))
+              : null,
+            h('button', {
+              type: 'button',
+              className: 'dn-btn ' + (open ? 'ghost' : 'primary') + ' small',
+              'aria-expanded': open,
+              'aria-controls': contentId,
+              onClick: () => setOpen(!open),
+            }, t(open ? 'close' : 'open')),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'dn-inbox-main', id: contentId, hidden: !open, 'aria-busy': refreshing },
+          open && loadFailed ? h('div', { className: 'dn-warn', role: 'status' }, t('loadError')) : null,
+          open && !items && !loadFailed ? h('div', { className: 'dn-empty', role: 'status' }, t('loading')) : null,
+          open && items?.length === 0 && !loadFailed ? h('div', { className: 'dn-empty' }, t('empty')) : null,
+          open && items?.length
+            ? h('div', { className: 'dn-feed' }, items.map((item) =>
+                h(RemoteInboxItem, { key: item.id, item, locale, t, say, copy, onRemoved: removeFromList }),
+              ))
+            : null,
+        ),
+      )
+    }
+
+    function RemoteInboxItem({ item, locale, t, say, copy, onRemoved }) {
+      const [details, setDetails] = useState(null)
+      const [expanded, setExpanded] = useState(false)
+      const [confirm, setConfirm] = useState(false)
+      const [pending, setPending] = useState('')
+      const [imported, setImported] = useState(false)
+      const [packPreview, setPackPreview] = useState(null)
+      const titleId = useId()
+      const contentId = useId()
+      const confirmId = useId()
+      const kind = Object.hasOwn(INBOX_KINDS, item.kind) ? item.kind : 'share'
+      const type = INBOX_KINDS[kind] || {}
+      const label = t(kind)
+      const title = item.title || item.name || label
+      const preview = item.preview || item.text
+      const card = details?.card
+      const pack = details?.pack
+      const text = inboxText(details)
+      const query = '?id=' + encodeURIComponent(item.id)
+      const date = item.at ? new Date(item.at).toLocaleString(locale, {
+        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+      }) : ''
+
+      function showError(error, fallback) {
+        if (error.message === 'not-found') {
+          onRemoved(item.id)
+          say(t('missing'), true)
+        } else {
+          say(t(fallback), true)
+        }
+      }
+
+      async function toggleDetails() {
+        if (expanded || details) {
+          setExpanded(!expanded)
+          return
+        }
+        setPending('read')
+        try {
+          const result = await call(INBOX + '/item' + query)
+          if (typeof inboxText(result.item) !== 'string') throw new Error('bad-response')
+          setDetails(result.item)
+          setExpanded(true)
+        } catch (error) {
+          showError(error, 'readError')
+        } finally {
+          setPending('')
+        }
+      }
+
+      async function importPrompt() {
+        setPending('import')
+        try {
+          const result = await call(INBOX + '/import', { method: 'POST', body: JSON.stringify({ id: item.id }) })
+          if (result.ok !== true) throw new Error('bad-response')
+          setImported(true)
+          say(t(result.duplicate ? 'duplicate' : 'imported'))
+        } catch (error) {
+          showError(error, 'importError')
+        } finally {
+          setPending('')
+        }
+      }
+
+      async function previewReceivedPack() {
+        setPending('preview-pack')
+        try {
+          const result = await call('/preview-plugins', { method: 'POST', body: JSON.stringify({ code: pack.code }) })
+          if (!Array.isArray(result.rows)) throw new Error('bad-response')
+          setPackPreview(result.rows)
+        } catch {
+          say(t('previewPackError'), true)
+        } finally {
+          setPending('')
+        }
+      }
+
+      async function remove() {
+        setPending('remove')
+        try {
+          const result = await call(INBOX + '/remove', { method: 'POST', body: JSON.stringify({ id: item.id }) })
+          if (result.ok !== true) throw new Error('bad-response')
+          onRemoved(item.id)
+          say(t('removed'))
+        } catch (error) {
+          showError(error, 'removeError')
+        } finally {
+          setPending('')
+        }
+      }
+
+      const meta = [title === label ? '' : label, t('from') + ' ' + (item.from || t('device')), date]
+      if (type.save) meta.push(fmtSize(item.size))
+      return h(
+        'article',
+        { className: 'dn-item' + (kind === 'note' ? ' note' : ''), 'aria-labelledby': titleId },
+        h('div', { className: 'dn-ico', 'aria-hidden': true }, type.icon || '•'),
+        h(
+          'div',
+          { className: 'dn-bd' },
+          h('h3', { className: 'dn-t1', id: titleId }, title),
+          h('div', { className: 'dn-meta' }, meta.filter(Boolean).join(' · ')),
+          !expanded && preview ? h('div', { className: 'dn-prev' }, preview) : null,
+          h(
+            'div',
+            { className: 'dn-acts' },
+            type.save
+              ? h('a', {
+                  className: 'dn-btn primary small',
+                  href: API + INBOX + '/file' + query,
+                  download: item.name || '',
+                }, t(type.save))
+              : null,
+            type.readable
+              ? h('button', {
+                  type: 'button',
+                  className: 'dn-btn ghost small',
+                  disabled: !!pending,
+                  'aria-expanded': expanded,
+                  'aria-controls': contentId,
+                  onClick: toggleDetails,
+                }, t(pending === 'read' ? 'reading' : expanded ? 'hide' : 'view'))
+              : null,
+            kind === 'card'
+              ? h('button', {
+                  type: 'button',
+                  className: 'dn-btn ghost small',
+                  disabled: !!pending || imported,
+                  onClick: importPrompt,
+                }, t(imported ? 'imported' : 'import'))
+              : null,
+            h('button', {
+              type: 'button',
+              className: 'dn-btn ghost small',
+              disabled: !!pending,
+              'aria-expanded': confirm,
+              'aria-controls': confirmId,
+              onClick: () => setConfirm(!confirm),
+            }, t('remove')),
+          ),
+          h(
+            'div',
+            { id: confirmId, className: 'dn-warn', hidden: !confirm, role: 'group', 'aria-label': t('confirm') },
+            t('confirm'),
+            h(
+              'div',
+              { className: 'dn-acts' },
+              h('button', { type: 'button', className: 'dn-btn ghost small', disabled: !!pending, onClick: () => setConfirm(false) }, t('cancel')),
+              h('button', { type: 'button', className: 'dn-btn ghost small dn-remove', disabled: !!pending, onClick: remove }, t('confirmRemove')),
+            ),
+          ),
+          h(
+            'div',
+            { id: contentId, hidden: !expanded },
+            expanded ? h(
+              React.Fragment,
+              null,
+              card?.author ? h('div', { className: 'dn-meta' }, t('author') + ' ' + card.author) : null,
+              Array.isArray(card?.tags) && card.tags.length
+                ? h('div', { className: 'dn-tags' }, card.tags.map((tag, index) => h('span', { className: 'dn-tag', key: index }, tag)))
+                : null,
+              Array.isArray(pack?.names) && pack.names.length
+                ? h('div', { className: 'dn-meta' }, pack.names.join(' · '))
+                : null,
+              h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, pack ? h('code', null, text) : text),
+              h('div', { className: 'dn-acts' }, h('button', {
+                type: 'button',
+                className: 'dn-btn ghost small',
+                onClick: () => copy(text, null, { success: t('copySuccess'), error: t('copyError') }),
+              }, t('copy')),
+                 pack?.code ? h('button', {
+                   type: 'button', className: 'dn-btn ghost small', disabled: !!pending, onClick: previewReceivedPack,
+                 }, t('previewPack')) : null,
+               ),
+               packPreview ? h('div', { role: 'status' }, packPreview.length
+                 ? h('ul', { className: 'dn-pack-rows', 'aria-label': t('previewPack') }, packPreview.map((row) =>
+                     h('li', { className: 'dn-pack-row', key: row.name },
+                       row.name + (row.version ? '@' + row.version : '') + ' · ' + row.note,
+                     ),
+                   ))
+                 : t('previewPackEmpty')) : null,
+            ) : null,
+          ),
+        ),
+      )
+    }
+
+    function NearbyPanel({ inboxLocale }) {
       const [data, setData] = useState(null)
       const [qr, setQr] = useState('')
       const [bigQr, setBigQr] = useState(false)
@@ -683,12 +1093,12 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function copy(text, label) {
+      async function copy(text, label, messages) {
         try {
           await copyText(text)
-          say((label || '链接') + '已复制')
+          say(messages?.success || (label || '链接') + '已复制')
         } catch {
-          say('复制失败，手动选中吧', true)
+          say(messages?.error || '复制失败，手动选中吧', true)
         }
       }
 
@@ -710,7 +1120,7 @@ window.__ModuleLoader__.load({
               'div',
               null,
               h('h1', { className: 'dn-title' }, '邻座'),
-              h('p', { className: 'dn-sub' }, '同一个 Wi-Fi 下的临时房间。见面即连，关房即散，不建关系、不留账号。'),
+              h('p', { className: 'dn-sub' }, '开临时房间和访客分享，也可以接收配对设备发来的内容。'),
             ),
             h(
               'span',
@@ -720,6 +1130,7 @@ window.__ModuleLoader__.load({
             ),
           ),
 
+          h(RemoteInbox, { ...inboxLocale, say, copy }),
           err ? h('div', { className: 'dn-warn' }, err) : null,
           !data && !err ? h('div', { className: 'dn-spin', style: { marginTop: 20 } }, '读取中…') : null,
 
@@ -729,7 +1140,7 @@ window.__ModuleLoader__.load({
         toast
           ? h(
               'div',
-              { className: 'dn-toast' + (toast.isErr ? ' err' : '') },
+              { className: 'dn-toast' + (toast.isErr ? ' err' : ''), role: toast.isErr ? 'alert' : 'status' },
               h('span', null, toast.msg),
             )
           : null,
@@ -1603,6 +2014,17 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
+        const locale = ctx.get?.('locale')
+        if (locale) ctx.effect(() => {
+          const unregister = Object.entries(INBOX_LABELS).map(([id, labels]) => locale.register(INBOX_LOCALE, id, labels))
+          return () => unregister.forEach((dispose) => dispose())
+        })
+        const inboxLocale = {
+          getLocale: () => locale?.getSnapshot().active ?? 'zh',
+          subscribe: (listener) => locale?.subscribe(listener) ?? (() => {}),
+          translate: locale?.bind(INBOX_LOCALE),
+        }
+        const Panel = () => h(NearbyPanel, { inboxLocale })
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
             { name: 'sidebar.panellist', id: 'dsh-nearby', order: 40, label: '邻座' },
@@ -1610,7 +2032,7 @@ window.__ModuleLoader__.load({
           ),
         )
         ctx.slots.inject('main', () =>
-          ctx.slots.register({ name: 'main', key: 'dsh-nearby' }, NearbyPanel),
+          ctx.slots.register({ name: 'main', key: 'dsh-nearby' }, Panel),
         )
       },
     }

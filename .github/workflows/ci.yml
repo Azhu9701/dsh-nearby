@@ -14,9 +14,7 @@ jobs:
         with:
           node-version: 22
       - name: Syntax check
-        run: |
-          node --check index.js
-          node --check client.js
+        run: npm run check
       # The manifest, screenshot list and the host-route trust fence are all
       # submission surfaces: the catalog reads them from this repository, and a
       # regression in one of them does not break any other check. test/ pins
@@ -29,7 +27,7 @@ jobs:
           tarball=$(npm pack --silent --pack-destination /tmp)
           echo "packed: $tarball"
           tar -tzf "/tmp/$tarball" > /tmp/pack-files.txt
-          for want in package/cordis.patch.yml package/client.js package/index.js package/guest.html package/screenshots.json; do
+          for want in package/cordis.patch.yml package/client.js package/index.js package/remote-inbox.js package/guest.html package/screenshots.json package/extensions/nextseat/manifest.json package/extensions/nextseat/index.html package/extensions/nextseat/app.js; do
             grep -qx "$want" /tmp/pack-files.txt || { echo "missing from tarball: $want"; exit 1; }
           done
           if grep -q '^package/test/' /tmp/pack-files.txt; then
