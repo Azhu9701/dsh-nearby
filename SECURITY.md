@@ -9,13 +9,14 @@ Include the version, the platform, and a minimal reproduction. Please avoid incl
 ## Scope
 
 - The guest HTTP server and its API (`/api/room/...`).
-- Host routes under `/dsh-nearby/api/...`.
-- File uploads, skill-pack packaging and installation.
+- Host routes under `/dsh-nearby/api/...` and mobile routes under `/api/dsh-nearby/mobile/...`.
+- File uploads, skill and plugin packaging, and installation.
 - Optional tunnel/relay handling.
 
 ## Known boundaries
 
 - Host routes use DSH's connection admission for Host/Origin checks and browser authentication. Mobile routes and the remote inbox require that authentication. Mobile writes also require the paired device's write permission in the mobile plugin.
+- The mobile extension can propose an installation. Approval requires an authenticated DSH Web request. The mobile plugin opens DSH Web for a paired device with management permission. Archive previews and installations validate ZIP entries, and installation verifies the stored file digest before extracting.
 - The guest listener checks the room token and its network rules. Room guests cannot list or download items from the remote inbox.
 - LAN traffic is plain HTTP; there is no end-to-end encryption.
 - A room token is a bearer credential: anyone with the full link can join while the room is open.

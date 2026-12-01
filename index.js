@@ -1,10 +1,9 @@
 /**
  * 邻座 · NextSeat — host half.
  *
- * A room is a temporary, LAN-only drop box. The host opens a room in the
- * DSH panel; anyone on the same Wi-Fi opens the printed URL (QR) in a phone
- * browser and can hand files / prompt cards over. Nothing leaves the LAN,
- * nothing is uploaded to a server, the room dies on close or after its TTL.
+ * Rooms accept guests over the local network or an explicitly opened guest
+ * link. Paired DSH devices can also use the host's remote inbox independently
+ * of an open room.
  */
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -19,13 +18,15 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
+import { archiveDigest, readArchiveManifest, unpackArchive } from './archive.js'
 import { createRemoteInbox } from './remote-inbox.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const requireCjs = createRequire(import.meta.url)
 const qrcode = requireCjs('./vendor/qrcode.cjs')
 
-const ROOT = join(homedir(), '.dsh', 'storages', 'dsh_nearby')
+const DSH_DIR = join(homedir(), '.dsh')
+const ROOT = join(DSH_DIR, 'storages', 'dsh_nearby')
 const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 const MAX_REMOTE_FILE_BYTES = 95 * 1024 * 1024
 const CHUNK_BYTES = 32 * 1024 * 1024
@@ -811,7 +812,7 @@ async function runRelayOnce(r, cfg, st) {
   })
 
   await sleep(800)
-  if (st.state === 'failed' || room !== r) return false
+  if (st.state === 'failed' || room !== r || r.relay !== st) return false
 
   const put = await sshExec(cfg, 'cat > /root/nearby-relay.py', RELAY_SCRIPT)
   if (!put.ok) {
@@ -819,6 +820,7 @@ async function runRelayOnce(r, cfg, st) {
     st.error = 'relay-script-failed ' + put.err
     return false
   }
+  if (room !== r || r.relay !== st) return false
   const launch = await sshExec(
     cfg,
     `nohup python3 /root/nearby-relay.py ${st.pub} ${st.tun} >/tmp/nearby-relay-${st.pub}.log 2>&1 & echo started`,
@@ -828,12 +830,13 @@ async function runRelayOnce(r, cfg, st) {
     st.error = 'relay-launch-failed ' + launch.err
     return false
   }
-  if (room !== r || st.state === 'failed') return false
+  if (room !== r || r.relay !== st || st.state === 'failed') return false
   if (!(await probePort(cfg.publicHost, st.pub))) {
     st.state = 'failed'
     st.error = 'relay-port-unreachable'
     return false
   }
+  if (room !== r || r.relay !== st) return false
   st.state = 'up'
   st.url = `http://${cfg.publicHost}:${st.pub}`
   const guestUrl = `${st.url}/r/${r.code}?k=${r.token}`
@@ -875,7 +878,7 @@ async function runCloudflareOnce(r, cfg, st) {
     const onData = (b) => {
       buf = (buf + b.toString()).slice(-4000)
       const m = buf.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)
-      if (m && st.state === 'starting') {
+      if (m && st.state === 'starting' && room === r && r.relay === st) {
         st.state = 'up'
         st.url = m[0]
         const guestUrl = `${st.url}/r/${r.code}?k=${r.token}`
@@ -918,6 +921,7 @@ async function startSshRelay(r, cfg) {
     const st = { state: 'starting', pub, tun, url: '', error: '', child: null, ssh: null }
     r.relay = st
     if (await runRelayOnce(r, cfg, st)) return
+    if (r.relay !== st) return
     lastError = st.error || 'relay-failed'
     stopRelay(r)
     if (room !== r) return
@@ -939,16 +943,20 @@ async function startRelay(r) {
     } catch {
       /* ignore */
     }
-    if (room === r) {
+    if (room === r && r.relay === st) {
       r.relay = { state: 'failed', pub: 0, tun: 0, url: '', error: st.error || 'tunnel-failed' }
     }
   }
 }
 
 function stopRelay(r) {
-  const st = r && r.relay
+  const st = r?.relay
   if (!st) return
   r.relay = null
+  r.urls = r.urls.filter(({ iface }) => iface !== 'relay' && iface !== 'tunnel')
+  r.joinUrl = r.urls[0]?.url || ''
+  r.qrCache = null
+  if (room === r) beacon()
   try {
     st.child?.kill()
   } catch {
@@ -979,6 +987,10 @@ function relaySnapshot() {
   }
 }
 
+function roomUploadLimit(currentRoom) {
+  return currentRoom.relay?.state === 'up' ? MAX_REMOTE_FILE_BYTES : MAX_FILE_BYTES
+}
+
 function roomSnapshot() {
   if (!room) return null
   const now = Date.now()
@@ -1003,6 +1015,7 @@ function roomSnapshot() {
       .map(publicItem),
     itemCount: room.items.length,
     totalBytes: room.items.reduce((s, i) => s + (i.size || 0), 0),
+    maxFileBytes: roomUploadLimit(room),
     inboxDir: join(room.dir, 'files'),
     root: ROOT,
     relay: room.relay
@@ -1020,14 +1033,19 @@ function roomSnapshot() {
 /* item creation (shared by host and guest uploads)                    */
 /* ------------------------------------------------------------------ */
 
-function makeHasher() {
+function fileTooLarge(maxFileBytes) {
+  const limit = maxFileBytes === MAX_REMOTE_FILE_BYTES ? '95 MiB' : '2 GiB'
+  return Object.assign(new Error(`文件超过 ${limit} 上限`), { code: 'TOO_LARGE', maxFileBytes })
+}
+
+function makeHasher(limit = MAX_FILE_BYTES) {
   const hash = createHash('sha256')
   let size = 0
   const stream = new Transform({
     transform(chunk, _enc, cb) {
       size += chunk.length
-      if (size > MAX_FILE_BYTES) {
-        cb(Object.assign(new Error('too-large'), { code: 'TOO_LARGE' }))
+      if (size > limit) {
+        cb(fileTooLarge(limit))
         return
       }
       hash.update(chunk)
@@ -1055,18 +1073,14 @@ async function receiveFile(r, req, { name, dir, from, isAvailable = () => room =
     throw err
   }
   const declared = Number(req.headers['content-length'] || 0)
-  const cap = r.relay && r.relay.state === 'up' ? MAX_REMOTE_FILE_BYTES : MAX_FILE_BYTES
-  if (declared > cap) {
-    const err = new Error('too-large')
-    err.code = 'TOO_LARGE'
-    throw err
-  }
+  const cap = roomUploadLimit(r)
+  if (declared > cap) throw fileTooLarge(cap)
 
   const id = randomBytes(6).toString('hex')
   const clean = safeName(name)
   const finalPath = join(r.dir, 'files', `${id}-${clean}`)
   const tmpPath = finalPath + '.part'
-  const hasher = makeHasher()
+  const hasher = makeHasher(cap)
   try {
     await pipeline(req, hasher.stream, createWriteStream(tmpPath, { mode: 0o600, flags: 'wx' }))
     if (!isAvailable()) throw Object.assign(new Error('room-closed'), { code: 'ROOM_CLOSED' })
@@ -1255,15 +1269,23 @@ async function shareLocalFile(r, rawPath, from) {
   return item
 }
 
-async function importCard(item, code) {
+let promptImportQueue = Promise.resolve()
+
+function importCard(item, code) {
+  const operation = promptImportQueue.then(() => savePromptCard(item, code))
+  promptImportQueue = operation.catch(() => {})
+  return operation
+}
+
+async function savePromptCard(item, code) {
   const promptsDir = join(ROOT, 'prompts')
   const libPath = join(promptsDir, 'library.json')
   let lib = []
   try {
-    const parsed = JSON.parse(await fsp.readFile(libPath, 'utf8'))
-    if (Array.isArray(parsed)) lib = parsed
-  } catch {
-    /* first import */
+    lib = JSON.parse(await fsp.readFile(libPath, 'utf8'))
+    if (!Array.isArray(lib)) throw new Error('提示词库格式错误')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
   }
   const fingerprint = createHash('sha256').update(item.card.body).digest('hex').slice(0, 16)
   const existing = lib.find((e) => e && e.fingerprint === fingerprint)
@@ -1280,8 +1302,14 @@ async function importCard(item, code) {
     room: code,
   }
   lib.push(entry)
-  await fsp.mkdir(promptsDir, { recursive: true })
-  await fsp.writeFile(libPath, JSON.stringify(lib, null, 2) + '\n')
+  await fsp.mkdir(promptsDir, { recursive: true, mode: 0o700 })
+  const draft = join(promptsDir, `${entry.id}.part`)
+  try {
+    await fsp.writeFile(draft, JSON.stringify(lib, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+    await fsp.rename(draft, libPath)
+  } finally {
+    await fsp.rm(draft, { force: true }).catch(() => {})
+  }
   return { ok: true, path: libPath, count: lib.length, id: entry.id }
 }
 
@@ -1494,20 +1522,6 @@ function runCapture(cmd, args, opts) {
   })
 }
 
-async function assertNoSymlinks(dir) {
-  const entries = await fsp.readdir(dir, { withFileTypes: true })
-  for (const e of entries) {
-    const full = join(dir, e.name)
-    const st = await fsp.lstat(full)
-    if (st.isSymbolicLink()) {
-      const err = new Error('技能包里有软链接：' + e.name)
-      err.code = 'BAD_ZIP'
-      throw err
-    }
-    if (st.isDirectory()) await assertNoSymlinks(full)
-  }
-}
-
 /**
  * 把本机技能库里的一个技能打包成 zip 放进房间。
  * 技能目录必须在 skillRoots() 里，压缩走系统 zip（-X 去掉额外属性）。
@@ -1561,69 +1575,81 @@ async function shareSkill(r, want, from) {
   }
 }
 
-/**
- * 把房间里的技能包装进本机技能库（~/.dsh/skills/<id>）。
- * 只解压到临时目录、校验 SKILL.md 与路径，再整体搬过去；同名不覆盖。
- */
-async function installSkill(item) {
-  const fail = (code, message) => {
-    const err = new Error(message)
-    err.code = code
-    return err
-  }
-  if (!item) throw fail('NOT_SKILL', '这不是一个技能包')
-  if (!/\.zip$/i.test(String(item.name || item.path || ''))) {
-    throw fail('NOT_SKILL', '这不是一个技能包（需要一个 .zip）')
-  }
-  let entries = []
-  try {
-    entries = (await runCapture('zipinfo', ['-1', item.path]))
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-  } catch {
-    throw fail('BAD_ZIP', '技能包读不出来')
-  }
-  if (!entries.length) throw fail('BAD_ZIP', '技能包是空的')
-  for (const name of entries) {
-    if (name.startsWith('/') || name.split('/').includes('..')) {
-      throw fail('BAD_ZIP', '技能包里有可疑路径：' + name)
-    }
-  }
+function invalidArchive(code, message) {
+  return Object.assign(new Error(message), { code })
+}
 
-  const meta = item.skill || {}
-  const skillsRoot = join(homedir(), '.dsh', 'skills')
-  const work = join(ROOT, 'tmp', 'install-' + randomBytes(6).toString('hex'))
-  await fsp.mkdir(work, { recursive: true })
-  try {
-    await runCapture('unzip', ['-q', '-o', item.path, '-d', work])
-    let doc = ''
-    try {
-      doc = await fsp.readFile(join(work, 'SKILL.md'), 'utf8')
-    } catch {
-      throw fail('BAD_SKILL', '技能包里没有 SKILL.md')
-    }
-    await assertNoSymlinks(work)
+async function inspectInstallArchive(item, kind) {
+  if (!item?.path || !/\.zip$/i.test(item.name)) throw invalidArchive('BAD_ZIP', '请选择 ZIP 安装包')
+  const manifestName = kind === 'skill' ? 'SKILL.md' : 'package.json'
+  const { manifest, files } = await readArchiveManifest(item.path, manifestName)
+  if (kind === 'skill') {
+    if (manifest === null) throw invalidArchive('BAD_SKILL', '技能包里没有 SKILL.md')
+    const meta = parseSkillMeta(manifest)
+    const guessed = item.name.replace(/\.zip$/i, '').replace(/[^A-Za-z0-9._-]/g, '-')
+    const candidates = [item.skill?.id, (meta.name || '').replace(/\s+/g, '-'), guessed]
+    const id = candidates.find((value) => value && SKILL_ID_RE.test(value)) || 'skill'
+    return { id, name: meta.name || item.skill?.name || id, description: (meta.description || '').slice(0, 300) }
+  }
+  let pkg
+  try { pkg = JSON.parse(manifest) } catch { /* invalid manifest */ }
+  const patch = pkg?.dsh?.bundle?.patch
+  if (typeof pkg?.name !== 'string' || !PLUGIN_NAME_RE.test(pkg.name) ||
+    typeof patch !== 'string' || !files.has(patch.replace(/^\.\//, ''))) {
+    throw invalidArchive('BAD_PLUGIN', '插件包缺少合法的包名或 DSH 挂载文件')
+  }
+  return {
+    name: pkg.name,
+    version: typeof pkg.version === 'string' ? pkg.version.slice(0, 128) : '',
+    description: typeof pkg.description === 'string' ? pkg.description.slice(0, 300) : '',
+  }
+}
 
-    const fromDoc = parseSkillMeta(doc).name || ''
-    const guessed = String(item.name || '').replace(/\.zip$/i, '').replace(/[^A-Za-z0-9._-]/g, '-')
-    const candidates = [meta.id, fromDoc.replace(/\s+/g, '-'), guessed]
-    const id = candidates.find((x) => x && SKILL_ID_RE.test(String(x))) || 'skill'
-    const title = fromDoc || meta.name || id
-    const target = join(skillsRoot, String(id))
-    let exists = true
-    try {
-      await fsp.stat(target)
-    } catch {
-      exists = false
-    }
-    if (exists) throw fail('ALREADY_THERE', `本机已经有同名技能：~/.dsh/skills/${id}`)
-    await fsp.mkdir(skillsRoot, { recursive: true })
-    await fsp.cp(work, target, { recursive: true })
-    return { ok: true, id, title, installedTo: target }
+async function withExpandedArchive(item, kind, run) {
+  const tmp = join(ROOT, 'tmp')
+  await fsp.mkdir(tmp, { recursive: true, mode: 0o700 })
+  const work = await fsp.mkdtemp(join(tmp, 'install-'))
+  try {
+    const archive = join(work, 'source.zip')
+    const expanded = join(work, 'expanded')
+    await fsp.copyFile(item.path, archive)
+    if (item.sha256 && await archiveDigest(archive) !== item.sha256) throw shareError('file-changed', 409)
+    const info = await inspectInstallArchive({ ...item, path: archive }, kind)
+    await unpackArchive(archive, expanded)
+    return await run(info, expanded)
   } finally {
-    void fsp.rm(work, { recursive: true, force: true }).catch(() => {})
+    await fsp.rm(work, { recursive: true, force: true }).catch(() => {})
   }
+}
+
+async function copyNewInstall(expanded, target, name) {
+  await fsp.mkdir(dirname(target), { recursive: true, mode: 0o700 })
+  try {
+    await fsp.mkdir(target, { mode: 0o700 })
+  } catch (error) {
+    if (error.code === 'EEXIST') throw invalidArchive('ALREADY_THERE', `本机已经有同名项目：${name}`)
+    throw error
+  }
+  try {
+    await fsp.cp(expanded, target, { recursive: true, force: false })
+  } catch (error) {
+    await fsp.rm(target, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
+}
+
+async function installSkill(item) {
+  if (!item?.path) throw invalidArchive('NOT_SKILL', '这不是一个技能包')
+  return withExpandedArchive(item, 'skill', async ({ id, name }, expanded) => {
+    const target = join(DSH_DIR, 'skills', id)
+    await copyNewInstall(expanded, target, name)
+    try {
+      await skillsService?.invalidateCache?.()
+    } catch {
+      // The skill is already installed and will be found when the catalog reloads.
+    }
+    return { ok: true, id, title: name, installedTo: target }
+  })
 }
 
 /* ------------------------------------------------------------------ */
@@ -1739,7 +1765,7 @@ function decodePluginCode(raw) {
   if (text.startsWith(PLUGIN_CODE_PREFIX)) text = text.slice(PLUGIN_CODE_PREFIX.length)
   let json
   try {
-    json = inflateRawSync(Buffer.from(text, 'base64url')).toString('utf8')
+    json = inflateRawSync(Buffer.from(text, 'base64url'), { maxOutputLength: 192 * 1024 }).toString('utf8')
   } catch {
     throw fail('这串码读不出来，可能复制的时候少了几位')
   }
@@ -1749,7 +1775,8 @@ function decodePluginCode(raw) {
   } catch {
     throw fail('这串码的内容坏了')
   }
-  const items = Array.isArray(payload && payload.items) ? payload.items : []
+  const items = Array.isArray(payload?.items) ? payload.items : []
+  if (items.length > MAX_PLUGIN_ENTRIES) throw fail('插件包里的插件太多了')
   const entries = []
   const seen = new Set()
   for (const it of items) {
@@ -1763,8 +1790,9 @@ function decodePluginCode(raw) {
 }
 
 /** 码里的插件 vs 本机已装的：能装什么、跳过什么。 */
-async function previewPlugins(ctx, entries, wanted) {
+async function previewPlugins(ctx, entries, wanted, { requireManager = false } = {}) {
   const manager = getPluginManager(ctx)
+  if (requireManager && !manager) throw shareError('plugin-manager-unavailable', 503)
   const installed = new Map()
   if (manager) {
     try {
@@ -1772,7 +1800,7 @@ async function previewPlugins(ctx, entries, wanted) {
         if (b && b.name) installed.set(String(b.name), b)
       }
     } catch {
-      /* treat as empty */
+      if (requireManager) throw shareError('plugin-manager-unavailable', 503)
     }
   }
   const want = Array.isArray(wanted) && wanted.length ? new Set(wanted.map(String)) : null
@@ -1829,19 +1857,13 @@ async function applyPlugins(ctx, rows, { enableOnly = false } = {}) {
     if (row.action !== 'install' && row.action !== 'enable') continue
     if (enableOnly && row.action !== 'enable') continue
     try {
-      if (row.action === 'enable') {
-        await manager.setBundleEnabled(row.name, true)
-        done.push({ name: row.name, ok: true, action: 'enable', application: 'applied' })
-        continue
-      }
-      const result = await manager.installBundle(row.spec || row.name, { enabled: true })
-      done.push({
-        name: row.name,
-        ok: result && result.application !== 'failed',
-        action: 'install',
-        application: String((result && result.application) || 'applied'),
-        error: result && result.error ? errText(result.error) : '',
-      })
+      const result = row.action === 'enable'
+        ? await manager.setBundleEnabled(row.name, true)
+        : await manager.installBundle(row.spec || row.name, { enabled: true })
+      const application = result?.application || 'failed'
+      const ok = ['applied', 'restart-required'].includes(application)
+      done.push({ name: row.name, ok, action: row.action, application, error: errText(result?.error) })
+      if (!ok) break
     } catch (err) {
       done.push({
         name: row.name,
@@ -1965,84 +1987,28 @@ async function shareLocalPlugin(r, want, from) {
   }
 }
 
-/** 把房间里的本地插件包装进本机 DSH：解压到 storages 下，再交给 pluginManager。 */
 async function installLocalPlugin(item) {
-  const fail = (code, message) => {
-    const err = new Error(message)
-    err.code = code
-    return err
-  }
-  if (!item) throw fail('NOT_PLUGIN', '这不是一个插件包')
-  if (!/\.zip$/i.test(String(item.name || item.path || ''))) {
-    throw fail('NOT_PLUGIN', '这不是一个插件包（需要一个 .zip）')
-  }
-  let entries = []
-  try {
-    entries = (await runCapture('zipinfo', ['-1', item.path]))
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-  } catch {
-    throw fail('BAD_ZIP', '插件包读不出来')
-  }
-  if (!entries.length) throw fail('BAD_ZIP', '插件包是空的')
-  for (const name of entries) {
-    if (name.startsWith('/') || name.split('/').includes('..')) {
-      throw fail('BAD_ZIP', '插件包里有可疑路径：' + name)
-    }
-  }
-  const work = join(ROOT, 'tmp', 'plugin-' + randomBytes(6).toString('hex'))
-  await fsp.mkdir(work, { recursive: true })
-  try {
-    await runCapture('unzip', ['-q', '-o', item.path, '-d', work])
-    await assertNoSymlinks(work)
-    let pkg = {}
-    try {
-      pkg = JSON.parse(await fsp.readFile(join(work, 'package.json'), 'utf8'))
-    } catch {
-      throw fail('BAD_PLUGIN', '插件包里没有 package.json')
-    }
-    if (!pkg.name) throw fail('BAD_PLUGIN', '插件包里没有插件名')
-    const hasBundle = !!(pkg.dsh && pkg.dsh.bundle)
-    let hasPatch = true
-    try {
-      await fsp.stat(join(work, 'cordis.patch.yml'))
-    } catch {
-      hasPatch = false
-    }
-    if (!hasBundle && !hasPatch) throw fail('BAD_PLUGIN', '这不是一个 DSH 插件（缺 dsh.bundle / cordis.patch.yml）')
-    const manager = getPluginManager(hostCtx)
-    if (!manager) throw fail('NO_MANAGER', '这台机器的 DSH 没有插件管理服务')
-    const pluginsRoot = join(ROOT, 'plugins')
-    await fsp.mkdir(pluginsRoot, { recursive: true })
-    const id = safeName(String(pkg.name).replace(/^@/, '').replace(/[\\/]/g, '__'))
-    const target = join(pluginsRoot, id)
-    let exists = true
-    try {
-      await fsp.stat(target)
-    } catch {
-      exists = false
-    }
-    if (exists) throw fail('ALREADY_THERE', '本机已经有同名插件：' + pkg.name)
-    await fsp.cp(work, target, { recursive: true })
+  if (!item?.path) throw invalidArchive('NOT_PLUGIN', '这不是一个插件包')
+  const manager = getPluginManager(hostCtx)
+  if (typeof manager?.installBundle !== 'function') throw invalidArchive('NO_MANAGER', '这台机器的 DSH 没有插件管理服务')
+  return withExpandedArchive(item, 'plugin', async (info, expanded) => {
+    const id = safeName(info.name.replace(/^@/, '').replace('/', '__'))
+    const target = join(ROOT, 'plugins', id)
+    await copyNewInstall(expanded, target, info.name)
     let result
     try {
       result = await manager.installBundle(target, { enabled: true })
-    } catch (err) {
-      void fsp.rm(target, { recursive: true, force: true }).catch(() => {})
-      throw err
+    } catch (error) {
+      await fsp.rm(target, { recursive: true, force: true }).catch(() => {})
+      throw error
     }
+    const ok = ['applied', 'restart-required'].includes(result?.application)
+    if (!ok && result?.changed !== true) await fsp.rm(target, { recursive: true, force: true }).catch(() => {})
     return {
-      ok: !result || result.application !== 'failed',
-      name: pkg.name,
-      version: String(pkg.version || ''),
-      installedTo: target,
-      application: String((result && result.application) || 'applied'),
-      error: result && result.error ? errText(result.error) : '',
+      ok, name: info.name, version: info.version, installedTo: target,
+      application: result?.application || 'failed', error: errText(result?.error),
     }
-  } finally {
-    void fsp.rm(work, { recursive: true, force: true }).catch(() => {})
-  }
+  })
 }
 
 function qrDataUrl(text) {
@@ -2163,7 +2129,7 @@ async function handleGuest(req, res) {
       sendJson(res, 200, { ok: true, item: publicItem(item) })
     } catch (err) {
       const code = err && err.code
-      if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: '文件超过 2 GB 上限' })
+      if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: err.message, maxFileBytes: err.maxFileBytes })
       else if (code === 'ROOM_FULL') sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
       else sendJson(res, 500, { ok: false, error: '上传中断' })
     }
@@ -2543,7 +2509,7 @@ async function hostShare(req, res) {
     sendJson(res, 200, { ok: true, item: publicItem(item) })
   } catch (err) {
     const code = err && err.code
-    if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: '文件超过 2 GB 上限' })
+    if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: err.message, maxFileBytes: err.maxFileBytes })
     else if (code === 'ROOM_FULL') sendJson(res, 507, { ok: false, error: '房间满了' })
     else sendJson(res, 500, { ok: false, error: 'share-failed' })
   }
@@ -3326,8 +3292,8 @@ const MOBILE_UPLOAD_BYTES = 1024 * 1024
 const MOBILE_DOWNLOAD_BYTES = 8 * 1024 * 1024
 
 function mobileItem(item) {
-  const { id, kind, title, name, from, size, text, preview, at, dir, tags } = publicItem(item)
-  return { id, kind, title, name, from, size, text, preview, at, dir, tags }
+  const { id, kind, title, name, from, size, text, preview, at, dir, tags, sha256, truncated } = publicItem(item)
+  return { id, kind, title, name, from, size, text, preview, at, dir, tags, sha256, truncated }
 }
 
 function fullMobileItem(item) {
@@ -3343,11 +3309,33 @@ async function mobileState(_req, res) {
   const inbox = await inboxSnapshot()
   const snapshot = roomSnapshot()
   const current = snapshot && {
-    id: room.id, code: snapshot.code, name: snapshot.name, expiresAt: snapshot.expiresAt,
-    onlineCount: snapshot.onlineCount, joinUrl: snapshot.joinUrl,
-    relay: snapshot.relay && { state: snapshot.relay.state }, items: room.items.slice().reverse().map(mobileItem),
+    id: room.id, code: snapshot.code, name: snapshot.name, hostName: snapshot.hostName,
+    expiresAt: snapshot.expiresAt, onlineCount: snapshot.onlineCount, participants: snapshot.participants,
+    joinUrl: snapshot.joinUrl, urls: snapshot.urls.map(({ iface, url, local }) => ({ iface, url, local })),
+    totalBytes: snapshot.totalBytes, itemCount: snapshot.itemCount,
+    relay: snapshot.relay && { state: snapshot.relay.state, error: snapshot.relay.state === 'failed' ? '访客线路未能启动' : '' },
+    items: room.items.slice().reverse().map(mobileItem),
   }
-  sendJson(res, 200, { ok: true, hostId: INSTANCE_ID, defaultHostName: defaultHostName(), room: current, inbox })
+  sendJson(res, 200, {
+    ok: true, hostId: INSTANCE_ID, defaultHostName: defaultHostName(), room: current, inbox,
+    features: { manage: true, roomDetails: true },
+  })
+}
+
+async function mobileSetRelay(req, res) {
+  const { target, enabled } = await readMobileBody(req, 8192)
+  if (target?.scope !== 'room' || typeof enabled !== 'boolean') throw shareError('bad-request', 400)
+  const selected = resolveMobileTarget(target)
+  if (enabled) {
+    if (!['up', 'starting'].includes(selected.relay?.state)) {
+      stopRelay(selected)
+      void startRelay(selected).catch(() => {
+        if (!selected.relay || selected.relay.state !== 'starting') return
+        selected.relay.state = 'failed'
+      })
+    }
+  } else stopRelay(selected)
+  sendJson(res, 200, { ok: true, relay: { state: selected.relay?.state || 'idle' } })
 }
 
 function shareError(code, status) {
@@ -3394,6 +3382,25 @@ async function readMobileBody(req, limit = 96 * 1024) {
   return body
 }
 
+async function selectMobilePlugins(names) {
+  if (!Array.isArray(names) || !names.length || names.length > MAX_PLUGIN_ENTRIES ||
+    names.some((name) => typeof name !== 'string')) throw shareError('bad-request', 400)
+  const wanted = new Set(names)
+  const { available, entries } = await collectPlugins(hostCtx)
+  if (!available) throw shareError('plugin-manager-unavailable', 503)
+  const picked = entries.filter((entry) => wanted.delete(entry.name))
+  if (wanted.size) throw shareError('plugin-list-changed', 409)
+  return picked
+}
+
+async function mobilePackExport(req, res) {
+  const body = await readMobileBody(req)
+  requireMobileHost(body.hostId)
+  const entries = await selectMobilePlugins(body.names)
+  const names = entries.map(({ name, version }) => version ? `${name}@${version}` : name)
+  sendJson(res, 200, { ok: true, code: encodePluginCode(entries), count: names.length, names })
+}
+
 async function mobileSend(req, res) {
   const body = await readMobileBody(req)
   const { target, kind } = body
@@ -3418,17 +3425,9 @@ async function mobileSend(req, res) {
         if (typeof body.name !== 'string' || !body.name.trim()) throw shareError('bad-request', 400)
         entry = await shareLocalPlugin(bucket, body.name, from)
         break
-      case 'pack': {
-        if (!Array.isArray(body.names) || !body.names.length || body.names.length > MAX_PLUGIN_ENTRIES ||
-          body.names.some((name) => typeof name !== 'string')) throw shareError('bad-request', 400)
-        const wanted = new Set(body.names)
-        const { available, entries } = await collectPlugins(hostCtx)
-        if (!available) throw shareError('plugin-manager-unavailable', 503)
-        const picked = entries.filter((entry) => wanted.delete(entry.name))
-        if (wanted.size) throw shareError('plugin-list-changed', 409)
-        entry = addPack(bucket, encodePluginCode(picked), from)
+      case 'pack':
+        entry = addPack(bucket, encodePluginCode(await selectMobilePlugins(body.names)), from)
         break
-      }
       default:
         throw shareError('bad-request', 400)
     }
@@ -3557,12 +3556,31 @@ async function mobileUpload(req, res) {
   sendJson(res, 200, { ok: true, item: publicItem(item) })
 }
 
+async function targetItem(target, id) {
+  const selected = resolveMobileTarget(target)
+  return selected ? selected.items.find((item) => item.id === id) : remoteInbox.get(id)
+}
+
+async function mobileItemAction(req, res) {
+  const { target, id, action } = await readMobileBody(req, 8192)
+  if (action === 'remove') {
+    if (resolveMobileTarget(target)) throw shareError('bad-target', 400)
+    if (!(await remoteInbox.remove(id))) throw shareError('not-found', 404)
+    return sendJson(res, 200, { ok: true })
+  }
+  if (action !== 'import') throw shareError('bad-request', 400)
+  const selected = resolveMobileTarget(target)
+  const item = await targetItem(target, id)
+  if (item?.kind !== 'card') throw shareError('not-found', 404)
+  const { duplicate, count } = await importCard(item, selected?.code || 'remote-inbox')
+  sendJson(res, 200, { ok: true, duplicate: !!duplicate, count })
+}
+
 async function findMobileItem(req, { legacyRoom = false } = {}) {
   const query = new URL(req.url, 'http://localhost').searchParams
   const id = query.get('id')
   if (legacyRoom && !query.has('hostId') && !query.has('scope')) return room?.items.find((item) => item.id === id)
-  const selected = resolveMobileTarget({ hostId: query.get('hostId'), scope: query.get('scope'), roomId: query.get('roomId') })
-  return selected ? selected.items.find((item) => item.id === id) : remoteInbox.get(id)
+  return targetItem({ hostId: query.get('hostId'), scope: query.get('scope'), roomId: query.get('roomId') }, id)
 }
 
 async function mobileReadItem(req, res) {
@@ -3615,7 +3633,181 @@ async function hostRemoteInboxRemove(req, res) {
   sendJson(res, 200, { ok: true })
 }
 
-function scopedRoute(ctx, path, method, handler, mobile) {
+const INSTALL_PENDING_MS = 30 * 60 * 1000
+const INSTALL_RESULT_MS = 60 * 60 * 1000
+const installRequests = new Map()
+let installPreparations = 0
+
+function installRequestView(record) {
+  const { id, kind, title, status, createdAt, from, target, details, result } = record
+  return { id, kind, title, status, createdAt, from, target, details, result }
+}
+
+function pruneInstallRequests() {
+  for (const [id, request] of installRequests) {
+    if (request.status !== 'running' && request.expiresAt <= Date.now()) installRequests.delete(id)
+  }
+}
+
+function getInstallRequest(id) {
+  pruneInstallRequests()
+  const request = installRequests.get(id)
+  if (!request) throw shareError('install-expired', 404)
+  return request
+}
+
+async function readPackPlan({ target, id, code }) {
+  resolveMobileTarget(target)
+  if (id !== undefined) {
+    if (code !== undefined) throw shareError('bad-request', 400)
+    const item = await targetItem(target, id)
+    if (item?.kind !== 'pack') throw shareError('not-found', 404)
+    code = item.pack?.code
+  }
+  if (typeof code !== 'string') throw shareError('bad-request', 400)
+  const { entries } = decodePluginCode(code)
+  const rows = await previewPlugins(hostCtx, entries, null, { requireManager: true })
+  resolveMobileTarget(target)
+  return { entries, rows }
+}
+
+async function mobilePackPreview(req, res) {
+  const { rows } = await readPackPlan(await readMobileBody(req))
+  sendJson(res, 200, { ok: true, rows, count: rows.length })
+}
+
+async function planInstallation(body) {
+  const { target, kind, id } = body
+  const selected = resolveMobileTarget(target)
+  const from = selected ? `手机 · 房间 ${selected.name || selected.code}` : '手机 · 收件箱'
+  if (kind === 'pack') {
+    const { entries, rows } = await readPackPlan(body)
+    const actionable = rows.filter((row) => ['install', 'enable'].includes(row.action))
+    if (!actionable.length) throw shareError('nothing-to-install', 409)
+    return {
+      from, title: `插件组合（${rows.length} 项）`, details: { rows },
+      key: JSON.stringify([kind, target.scope, target.roomId, id, actionable]),
+      async execute() {
+        const actual = await previewPlugins(hostCtx, entries, null, { requireManager: true })
+        if (JSON.stringify(actual) !== JSON.stringify(rows)) throw shareError('install-plan-changed', 409)
+        const { done, restart } = await applyPlugins(hostCtx, actual)
+        const failure = done.find((row) => !row.ok)
+        return {
+          application: failure ? failure.application : restart ? 'restart-required' : 'applied',
+          installed: done.filter((row) => row.ok).length, failed: failure?.name, error: failure?.error, restart,
+        }
+      },
+    }
+  }
+  if (kind !== 'skill' && kind !== 'plugin') throw shareError('bad-request', 400)
+  const item = await targetItem(target, id)
+  if (!item?.path || ![kind, 'file'].includes(item.kind)) throw shareError('not-found', 404)
+  if (kind === 'plugin' && typeof getPluginManager(hostCtx)?.installBundle !== 'function') {
+    throw shareError('plugin-manager-unavailable', 503)
+  }
+  const metadata = await inspectInstallArchive(item, kind)
+  resolveMobileTarget(target)
+  return {
+    from, title: metadata.name, key: JSON.stringify([kind, target.scope, target.roomId, id, item.sha256]),
+    details: { ...metadata, size: item.size, sha256: item.sha256 },
+    async execute() {
+      const result = kind === 'skill' ? await installSkill(item) : await installLocalPlugin(item)
+      return {
+        application: result.application || 'applied', installed: result.ok ? 1 : 0,
+        failed: result.ok ? undefined : metadata.name, error: result.error, restart: result.application === 'restart-required',
+      }
+    },
+  }
+}
+
+async function mobileRequestInstall(req, res) {
+  const body = await readMobileBody(req)
+  pruneInstallRequests()
+  if (installPreparations >= 4 || [...installRequests.values()].filter(({ status }) => status === 'pending').length >= 16) {
+    throw shareError('install-busy', 429)
+  }
+  installPreparations += 1
+  let plan
+  try {
+    plan = await planInstallation(body)
+  } finally {
+    installPreparations -= 1
+  }
+  const duplicate = [...installRequests.values()].find(({ key, status }) => key === plan.key && ['pending', 'running'].includes(status))
+  if (duplicate) return sendJson(res, 200, { ok: true, request: installRequestView(duplicate) })
+  if ([...installRequests.values()].filter(({ status }) => status === 'pending').length >= 16) throw shareError('install-busy', 429)
+  if (installRequests.size >= 64) {
+    const old = [...installRequests.values()].find(({ status }) => status !== 'pending' && status !== 'running')
+    if (old) installRequests.delete(old.id)
+  }
+  const createdAt = Date.now()
+  const record = {
+    ...plan, id: randomBytes(16).toString('hex'), kind: body.kind, target: defaultHostName(),
+    status: 'pending', createdAt, expiresAt: createdAt + INSTALL_PENDING_MS,
+  }
+  installRequests.set(record.id, record)
+  sendJson(res, 200, { ok: true, request: installRequestView(record) })
+}
+
+async function listInstallRequests(req, res, mobile) {
+  if (mobile) requireMobileHost(new URL(req.url, 'http://localhost').searchParams.get('hostId'))
+  pruneInstallRequests()
+  const requests = [...installRequests.values()].reverse().map(installRequestView)
+  sendJson(res, 200, { ok: true, requests })
+}
+
+function finishInstallRequest(record, status, result) {
+  record.status = status
+  record.result = result
+  record.expiresAt = Date.now() + INSTALL_RESULT_MS
+  delete record.execute
+}
+
+async function mobileCancelInstall(req, res) {
+  const { hostId, id } = await readMobileBody(req, 8192)
+  requireMobileHost(hostId)
+  const record = getInstallRequest(id)
+  if (record.status === 'pending') finishInstallRequest(record, 'cancelled')
+  else if (record.status !== 'cancelled') throw shareError('install-not-pending', 409)
+  sendJson(res, 200, { ok: true, request: installRequestView(record) })
+}
+
+function installFailure(error) {
+  if (error.code === 'install-plan-changed') return '电脑上的插件状态变了，请重新预览并申请。'
+  if (error.code === 'ENOENT' || error.code === 'file-changed') return '原始安装包已删除或更改，请重新发起请求。'
+  if (['BAD_ZIP', 'BAD_PLUGIN', 'BAD_SKILL', 'ALREADY_THERE'].includes(error.code)) return error.message
+  return '安装失败，请检查电脑端 DSH 的插件或技能状态。'
+}
+
+async function hostDecideInstall(req, res) {
+  const { id, approve } = await readMobileBody(req, 8192)
+  if (typeof approve !== 'boolean') throw shareError('bad-request', 400)
+  const record = getInstallRequest(id)
+  if (record.status !== 'pending') return sendJson(res, 200, { ok: true, request: installRequestView(record) })
+  if (!approve) finishInstallRequest(record, 'rejected')
+  else {
+    if ([...installRequests.values()].some(({ status }) => status === 'running')) throw shareError('install-busy', 429)
+    record.status = 'running'
+    void record.execute().then((result) => {
+      const succeeded = ['applied', 'restart-required'].includes(result.application) && !result.failed
+      finishInstallRequest(record, succeeded ? 'succeeded' : 'failed', result)
+    }, (error) => {
+      finishInstallRequest(record, 'failed', { application: 'failed', installed: 0, error: installFailure(error) })
+    })
+  }
+  sendJson(res, 200, { ok: true, request: installRequestView(record) })
+}
+
+async function hostRemoteInboxUpload(req, res) {
+  const name = new URL(req.url, 'http://localhost').searchParams.get('name') || 'file'
+  if (Number(req.headers['content-length']) > MAX_FILE_BYTES) throw shareError('too-large', 413)
+  const item = await remoteInbox.add((bucket) => receiveFile(bucket, req, {
+    name, dir: 'to-inbox', from: defaultHostName(), isAvailable: () => !req.aborted,
+  }))
+  sendJson(res, 200, { ok: true, item: mobileItem(item) })
+}
+
+function scopedRoute(ctx, path, method, handler, mobile, raw = false) {
   return ctx.webServer.register({
     kind: 'exact',
     path,
@@ -3624,7 +3816,7 @@ function scopedRoute(ctx, path, method, handler, mobile) {
       if (req.method !== method) return sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
       if (method === 'POST') {
         if (!mobile && !hostHeaderOk(req)) return sendJson(res, 403, { ok: false, error: 'forbidden' })
-        if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
+        if (!raw && !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
           return sendJson(res, 415, { ok: false, error: 'json-required' })
         }
       }
@@ -3635,7 +3827,9 @@ function scopedRoute(ctx, path, method, handler, mobile) {
           ROOM_FULL: [507, 'room-full'], ROOM_CLOSED: [409, 'room-changed'], INBOX_FULL: [507, 'inbox-full'],
           EMPTY_NOTE: [400, 'empty-note'], EMPTY_CARD: [400, 'empty-card'], TOO_LARGE: [413, 'too-large'],
           NO_SKILL: [404, 'skill-not-found'], NO_PLUGIN: [404, 'plugin-not-found'], NO_MANAGER: [503, 'plugin-manager-unavailable'],
-          ENOENT: [404, 'not-found'],
+          ENOENT: [404, 'not-found'], BAD_CODE: [400, 'invalid-pack'],
+          BAD_ZIP: [400, 'archive-invalid'], BAD_SKILL: [400, 'archive-invalid'], BAD_PLUGIN: [400, 'archive-invalid'],
+          ALREADY_THERE: [409, 'already-installed'],
         }
         const [status, code] = error.status ? [error.status, error.code] : (known[error.code] || [500, 'request-failed'])
         sendJson(res, status, { ok: false, error: code })
@@ -3647,11 +3841,14 @@ function scopedRoute(ctx, path, method, handler, mobile) {
 const mobileRoutes = [
   ['state', 'GET', mobileState], ['qr', 'GET', hostQr],
   ['nearby', 'GET', hostNearby], ['match-room', 'GET', hostMatchRoom],
-  ['open', 'POST', hostOpen], ['close', 'POST', hostClose],
+  ['open', 'POST', hostOpen], ['close', 'POST', hostClose], ['room-relay', 'POST', mobileSetRelay],
   ['note', 'POST', hostNote], ['share-card', 'POST', hostShareCard],
   ['skills', 'GET', hostSkills], ['plugins', 'GET', hostPlugins],
   ['local-plugins', 'GET', hostLocalPlugins], ['share-local-plugin', 'POST', hostShareLocalPlugin],
-  ['send', 'POST', mobileSend], ['item', 'GET', mobileReadItem],
+  ['send', 'POST', mobileSend], ['item', 'GET', mobileReadItem], ['item-action', 'POST', mobileItemAction],
+  ['pack-export', 'POST', mobilePackExport], ['pack-preview', 'POST', mobilePackPreview],
+  ['install-request', 'POST', mobileRequestInstall], ['install-requests', 'GET', listInstallRequests],
+  ['install-cancel', 'POST', mobileCancelInstall],
   ['upload-start', 'POST', mobileUploadStart], ['upload-part', 'POST', mobileUploadPart],
   ['upload-finish', 'POST', mobileUploadFinish], ['upload-cancel', 'POST', mobileUploadCancel],
   ['upload', 'POST', mobileUpload], ['download', 'GET', mobileDownload],
@@ -3660,6 +3857,7 @@ const mobileRoutes = [
 const remoteInboxRoutes = [
   ['', 'GET', hostRemoteInbox], ['/item', 'GET', hostRemoteInboxItem], ['/file', 'GET', hostRemoteInboxFile],
   ['/import', 'POST', hostRemoteInboxImport], ['/remove', 'POST', hostRemoteInboxRemove],
+  ['/upload', 'POST', hostRemoteInboxUpload, true],
 ]
 
 export const name = 'dsh-nearby'
@@ -3715,8 +3913,10 @@ export function apply(ctx) {
   for (const [route, method, handler] of mobileRoutes) {
     ctx.effect(() => scopedRoute(ctx, MOBILE_PREFIX + route, method, handler, true))
   }
-  for (const [route, method, handler] of remoteInboxRoutes) {
-    ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/remote-inbox' + route, method, handler, false))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/install-requests', 'GET', listInstallRequests, false))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/install-requests/decision', 'POST', hostDecideInstall, false))
+  for (const [route, method, handler, raw] of remoteInboxRoutes) {
+    ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/remote-inbox' + route, method, handler, false, raw))
   }
 
   try {
@@ -3739,11 +3939,12 @@ export function apply(ctx) {
 
   ctx.effect(() => {
     startDiscovery()
-    const sweepUploads = setInterval(pruneMobileUploads, MOBILE_UPLOAD_TTL_MS)
+    const sweepUploads = setInterval(() => { pruneMobileUploads(); pruneInstallRequests() }, MOBILE_UPLOAD_TTL_MS)
     sweepUploads.unref?.()
     return async () => {
       clearInterval(sweepUploads)
       mobileUploads.clear()
+      installRequests.clear()
       stopDiscovery()
       await closeRoom('dispose', { immediate: true })
       await shutdownAll()

@@ -13,7 +13,11 @@ window.__ModuleLoader__.load({
 
     const API = '/dsh-nearby/api'
     const INBOX = '/remote-inbox'
+    const INSTALL_REQUESTS = '/install-requests'
+    const MAX_INBOX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
+    const MAX_ROOM_RELAY_UPLOAD_BYTES = 95 * 1024 * 1024
     const INBOX_LOCALE = 'dsh-nearby.inbox'
+    const INSTALL_LOCALE = 'dsh-nearby.installRequests'
     const INBOX_LABELS = {
       zh: {
         title: '远程收件箱',
@@ -23,7 +27,16 @@ window.__ModuleLoader__.load({
         refresh: '刷新',
         loading: '读取收件中…',
         loadError: '读不到远程收件',
+        authRequired: '连接未获授权，请重新登录或连接这台电脑。',
         empty: '还没有远程收件。',
+        upload: '发文件到收件箱',
+        uploadHint: '单个文件最多 2 GiB。',
+        uploadTooLarge: '文件超过 2 GiB 上限',
+        uploadFull: '收件箱已满',
+        uploadError: '上传失败',
+        uploadInterrupted: '上传中断',
+        uploadSaving: '正在保存到收件箱…',
+        uploaded: '已发到收件箱',
         share: '分享',
         file: '文件',
         skill: '技能包',
@@ -67,7 +80,16 @@ window.__ModuleLoader__.load({
         refresh: 'Refresh',
         loading: 'Loading the inbox…',
         loadError: 'Could not load the inbox',
+        authRequired: 'Access denied. Sign in or reconnect to this computer.',
         empty: 'Nothing has arrived yet.',
+        upload: 'Send files to inbox',
+        uploadHint: 'Up to 2 GiB per file.',
+        uploadTooLarge: 'The file exceeds the 2 GiB limit',
+        uploadFull: 'The inbox is full',
+        uploadError: 'Upload failed',
+        uploadInterrupted: 'Upload interrupted',
+        uploadSaving: 'Saving to the inbox…',
+        uploaded: 'Sent to the inbox',
         share: 'Share',
         file: 'File',
         skill: 'Skill archive',
@@ -104,6 +126,108 @@ window.__ModuleLoader__.load({
         cancel: 'Cancel',
       },
     }
+    const INSTALL_LABELS = {
+      zh: {
+        title: '安装请求',
+        hint: '查看手机发来的请求，并决定是否在这台电脑安装。',
+        open: '查看请求',
+        close: '收起',
+        refresh: '刷新',
+        loading: '正在读取安装请求…',
+        loadError: '读不到安装请求，请刷新重试。',
+        authRequired: INBOX_LABELS.zh.authRequired,
+        empty: '还没有安装请求。',
+        pack: '插件码',
+        skill: '技能包',
+        plugin: '本地插件包',
+        from: '来源',
+        target: '安装到',
+        computer: '这台电脑',
+        phone: '手机',
+        created: '提交时间',
+        name: '名称',
+        skillId: '技能 ID',
+        version: '版本',
+        unspecifiedVersion: '未指定',
+        unpinnedVersion: '未固定，安装时从源获取',
+        size: '大小',
+        sha256: 'SHA-256',
+        action: '操作',
+        install: '安装',
+        enable: '启用',
+        skip: '跳过',
+        'manual-update': '需手动升级',
+        changes: '将执行的操作',
+        pending: '待审批',
+        running: '安装中',
+        succeeded: '处理完成',
+        failed: '安装失败',
+        rejected: '已拒绝',
+        cancelled: '已取消',
+        approve: '批准安装…',
+        confirm: '确认批准',
+        confirmHint: '批准后，这台电脑将执行上面列出的安装或启用操作。',
+        reject: '拒绝',
+        cancel: '取消',
+        submitting: '正在提交…',
+        decisionError: '提交决定失败，请刷新后重试。',
+        requestExpired: '这条请求已过期，请在手机上重新发起。',
+        anotherInstalling: '另一条请求正在安装，完成后可再批准。',
+        installed: '已安装或启用',
+        failedPackage: '失败的项目',
+        restart: '重启 DSH 后生效。',
+      },
+      en: {
+        title: 'Install requests',
+        hint: 'Review requests from your phone and decide whether to install on this computer.',
+        open: 'View requests',
+        close: 'Collapse',
+        refresh: 'Refresh',
+        loading: 'Loading install requests…',
+        loadError: 'Could not load install requests. Refresh to try again.',
+        authRequired: INBOX_LABELS.en.authRequired,
+        empty: 'No install requests yet.',
+        pack: 'Plugin code',
+        skill: 'Skill archive',
+        plugin: 'Local plugin archive',
+        from: 'Source',
+        target: 'Install on',
+        computer: 'This computer',
+        phone: 'Phone',
+        created: 'Submitted',
+        name: 'Name',
+        skillId: 'Skill ID',
+        version: 'Version',
+        unspecifiedVersion: 'Unspecified',
+        unpinnedVersion: 'Unpinned, resolved at install time',
+        size: 'Size',
+        sha256: 'SHA-256',
+        action: 'Action',
+        install: 'Install',
+        enable: 'Enable',
+        skip: 'Skip',
+        'manual-update': 'Manual update required',
+        changes: 'Requested changes',
+        pending: 'Awaiting review',
+        running: 'Installing',
+        succeeded: 'Completed',
+        failed: 'Installation failed',
+        rejected: 'Rejected',
+        cancelled: 'Cancelled',
+        approve: 'Approve install…',
+        confirm: 'Confirm approval',
+        confirmHint: 'Approval lets this computer perform the install or enable actions listed above.',
+        reject: 'Reject',
+        cancel: 'Cancel',
+        submitting: 'Submitting…',
+        decisionError: 'Could not submit the decision. Refresh and try again.',
+        requestExpired: 'This request expired. Submit a new request from your phone.',
+        anotherInstalling: 'Another request is installing. You can approve this one when it finishes.',
+        installed: 'Installed or enabled',
+        failedPackage: 'Failed package',
+        restart: 'Restart DSH to apply the changes.',
+      },
+    }
     const INBOX_KINDS = {
       file: { icon: '▤', save: 'saveFile' },
       skill: { icon: '⌘', save: 'saveSkill' },
@@ -131,14 +255,111 @@ window.__ModuleLoader__.load({
       }
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data.ok === false) {
-        throw new Error(data.detail || data.error || 'HTTP ' + res.status)
+        throw Object.assign(new Error(data.detail || data.error || 'HTTP ' + res.status), { status: res.status })
       }
       return data
     }
 
-    function fmtSize(n) {
+    function isAccessDenied(status) {
+      return status === 401 || status === 403
+    }
+
+    function useLabels({ subscribe, getLocale, translate }, dictionaries) {
+      const locale = useSyncExternalStore(subscribe, getLocale)
+      const labels = locale.startsWith('zh') ? dictionaries.zh : dictionaries.en
+      function t(key, fallback) {
+        const value = translate?.(key)
+        return value && value !== key ? value : labels[key] ?? fallback
+      }
+      return { locale, t }
+    }
+
+    function useFileUploads(path, { maxBytes = Infinity, tooLarge, errorText, interrupted, onSuccess, onError }) {
+      const [uploads, setUploads] = useState([])
+      const nextId = useRef(0)
+      const active = useRef(new Set())
+
+      useEffect(() => () => {
+        for (const xhr of active.current) {
+          xhr.onabort = null
+          xhr.abort()
+        }
+        active.current.clear()
+      }, [])
+
+      function uploadFiles(files) {
+        if (!files?.length) return
+        setUploads((current) => current.filter((item) => !item.error))
+        for (const file of Array.from(files)) {
+          const id = ++nextId.current
+          const error = file.size > maxBytes ? tooLarge : ''
+          setUploads((current) => [...current, { id, name: file.name, pct: 0, error }])
+          if (error) continue
+
+          function update(fields) {
+            setUploads((current) => current.map((item) => item.id === id ? { ...item, ...fields } : item))
+          }
+
+          const xhr = new XMLHttpRequest()
+          function fail(message) {
+            active.current.delete(xhr)
+            update({ error: message })
+            onError?.(message)
+          }
+          xhr.open('POST', API + path + '?name=' + encodeURIComponent(file.name))
+          xhr.setRequestHeader('x-dsh-nearby', '1')
+          xhr.setRequestHeader('content-type', 'application/octet-stream')
+          xhr.upload.onprogress = (event) => {
+            const total = event.lengthComputable ? event.total : file.size
+            if (total > 0) update({ pct: Math.min(100, Math.floor(event.loaded / total * 100)) })
+          }
+          xhr.upload.onload = () => update({ pct: 100 })
+          xhr.onload = () => {
+            let data
+            try {
+              data = JSON.parse(xhr.responseText)
+            } catch {
+              // A proxy may return an error page instead of JSON.
+            }
+            if (xhr.status < 200 || xhr.status >= 300 || data?.ok !== true) {
+              fail(errorText(data?.detail || data?.error, xhr.status))
+              return
+            }
+            active.current.delete(xhr)
+            setUploads((current) => current.filter((item) => item.id !== id))
+            onSuccess(file)
+          }
+          xhr.onerror = xhr.onabort = () => fail(interrupted)
+          active.current.add(xhr)
+          try {
+            xhr.send(file)
+          } catch {
+            fail(interrupted)
+          }
+        }
+      }
+
+      return { uploads, uploadFiles }
+    }
+
+    function UploadProgress({ uploads, saving }) {
+      if (!uploads.length) return null
+      return h('div', { className: 'dn-upload' }, uploads.map(({ id, name, pct, error }) =>
+        h('div', { key: id },
+          h('div', { className: 'dn-line', role: error ? 'alert' : undefined },
+            name, ' · ', error || (pct === 100 ? saving : pct + '%'),
+          ),
+          error ? null : h('div', {
+            className: 'dn-bar', role: 'progressbar', 'aria-label': name, 'aria-valuenow': pct,
+            'aria-valuetext': pct === 100 ? saving : undefined,
+          }, h('i', { style: { width: pct + '%' } })),
+        ),
+      ))
+    }
+
+    function fmtSize(n, binary = false) {
       if (!n) return '0 B'
-      const units = ['B', 'KB', 'MB', 'GB', 'TB']
+      const units = binary ? ['B', 'KiB', 'MiB', 'GiB', 'TiB'] : ['B', 'KB', 'MB', 'GB', 'TB']
       let v = n
       let i = 0
       while (v >= 1024 && i < units.length - 1) {
@@ -301,7 +522,7 @@ window.__ModuleLoader__.load({
       }
       .dn-noteform { display: flex; gap: 8px; margin: 12px 0 2px; }
       .dn-noteform .dn-input { flex: 1; min-width: 0; }
-      .dn-meta { font-size: 11.5px; color: var(--dsw-alias-label-secondary); margin-top: 2px; }
+      .dn-meta { font-size: 11.5px; color: var(--dsw-alias-label-secondary); margin-top: 2px; overflow-wrap: anywhere; }
       .dn-meta b { font-weight: 600; color: var(--dsw-alias-label-primary); }
       .dn-prev {
         font-size: 12.5px; color: var(--dsw-alias-label-secondary); margin-top: 6px;
@@ -315,9 +536,24 @@ window.__ModuleLoader__.load({
       .dn-acts { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; }
       .dn-empty { color: var(--dsw-alias-label-secondary); font-size: 13px; text-align: center; padding: 22px 0 8px; }
       .dn-inbox-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+      .dn-inbox-head > div { min-width: 0; }
       .dn-inbox-head .dn-hint { margin: 0; }
       .dn-inbox-head .dn-acts { margin-top: 0; }
       .dn-inbox-main { margin-top: 8px; }
+      .dn-inbox-upload-hint { margin: 6px 0 0; }
+      .dn-install-title { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+      .dn-install-details {
+        display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px;
+        margin: 7px 0; font-size: 12.5px;
+      }
+      .dn-install-details dt { color: var(--dsw-alias-label-secondary); }
+      .dn-install-details dd { margin: 0; overflow-wrap: anywhere; }
+      .dn-install-description { margin: 7px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+      .dn-install-rows { list-style: none; margin: 7px 0; padding: 0; }
+      .dn-install-rows li { padding: 7px 0; border-top: 1px solid var(--dsw-alias-border-l1); }
+      .dn-install-rows code { overflow-wrap: anywhere; }
+      .dn-install .dn-warn, .dn-install .dn-error { overflow-wrap: anywhere; }
+      .dn-install .dn-reject { color: var(--dsw-alias-state-error-primary); }
       .dn-inbox-content {
         margin: 8px 0 0; padding: 10px 12px; max-height: 280px; overflow: auto;
         white-space: pre-wrap; overflow-wrap: anywhere; font: inherit;
@@ -326,8 +562,8 @@ window.__ModuleLoader__.load({
       .dn-inbox-content code { font-family: var(--dsw-alias-font-mono, ui-monospace, Menlo, monospace); }
       .dn-inbox .dn-btn { text-decoration: none; }
       .dn-inbox .dn-t1 { margin: 0; }
-      .dn-inbox .dn-meta { overflow-wrap: anywhere; }
       .dn-inbox .dn-remove { color: var(--dsw-alias-state-error-primary); }
+      .dn-inbox .dn-pack-row { overflow-wrap: anywhere; }
 
       .dn-principles { display: grid; gap: 10px; margin-top: 14px; }
       .dn-principle { display: flex; gap: 10px; font-size: 13px; color: var(--dsw-alias-label-secondary); }
@@ -346,14 +582,34 @@ window.__ModuleLoader__.load({
         background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary);
         border: 1px solid var(--dsw-alias-border-l2); border-radius: 99px; padding: 8px 16px;
         font-size: 13px; z-index: 40; box-shadow: 0 8px 30px rgba(0,0,0,.18); max-width: 80vw;
+        overflow-wrap: anywhere;
       }
       .dn-toast.err { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
       .dn-spin { font-size: 13px; color: var(--dsw-alias-label-secondary); }
       .dn-error { color: var(--dsw-alias-state-error-primary); font-size: 13px; }
       .dn-upload { margin-top: 10px; display: grid; gap: 8px; }
-      .dn-upload .dn-line { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      .dn-upload .dn-line { font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
       .dn-bar { height: 4px; border-radius: 3px; background: var(--dsw-alias-border-l1); overflow: hidden; margin-top: 4px; }
       .dn-bar > i { display: block; height: 100%; background: var(--dsw-alias-brand-primary); transition: width .15s; }
+
+      @media (max-width: 520px) {
+        .dn-page { padding: 16px 12px 40px; }
+        .dn-card { padding: 12px; }
+        .dn-head { flex-wrap: wrap; gap: 8px; }
+        .dn-badge { max-width: 100%; white-space: normal; }
+        .dn-btn { box-sizing: border-box; max-width: 100%; white-space: normal; }
+        .dn-btn.small { min-height: 40px; }
+        .dn-acts > a.dn-btn { display: inline-flex; align-items: center; }
+        .dn-codewrap .dn-left { min-width: min(210px, 100%); }
+        .dn-codewrap .dn-right { width: min(100%, 318px); }
+        .dn-qr, .dn-qr.big { box-sizing: border-box; max-width: 100%; height: auto; aspect-ratio: 1; }
+        .dn-qrtip { text-align: left; }
+        .dn-urls { grid-template-columns: minmax(0, 1fr); }
+        .dn-url { flex-wrap: wrap; }
+        .dn-url code { flex-basis: calc(100% - 55px); }
+        .dn-field { min-width: min(150px, 100%); }
+        .dn-item { gap: 8px; }
+      }
     `
 
     /* ---------------------------------------------------------------- */
@@ -377,21 +633,18 @@ window.__ModuleLoader__.load({
       return item?.card?.body ?? item?.pack?.code ?? item?.text
     }
 
-    function RemoteInbox({ say, copy, subscribe, getLocale, translate }) {
-      const locale = useSyncExternalStore(subscribe, getLocale)
-      const labels = locale.startsWith('zh') ? INBOX_LABELS.zh : INBOX_LABELS.en
-      function t(key) {
-        const value = translate?.(key)
-        return value && value !== key ? value : labels[key]
-      }
-
+    function RemoteInbox({ say, copy, ...localeProps }) {
+      const { locale, t } = useLabels(localeProps, INBOX_LABELS)
       const [open, setOpen] = useState(false)
       const [items, setItems] = useState(null)
       const [refreshing, setRefreshing] = useState(false)
-      const [loadFailed, setLoadFailed] = useState(false)
+      const [loadError, setLoadError] = useState('')
       const request = useRef(null)
+      const openRef = useRef(false)
+      const fileRef = useRef(null)
       const headingId = useId()
       const contentId = useId()
+      const uploadHintId = useId()
 
       const refresh = useCallback(async () => {
         if (request.current) return
@@ -401,14 +654,11 @@ window.__ModuleLoader__.load({
         try {
           const result = await call(INBOX, { signal: controller.signal })
           if (controller.signal.aborted) return
-          if (!Array.isArray(result.items)) {
-            setLoadFailed(true)
-            return
-          }
+          if (!Array.isArray(result.items)) throw new Error('bad-response')
           setItems(result.items)
-          setLoadFailed(false)
-        } catch {
-          if (!controller.signal.aborted) setLoadFailed(true)
+          setLoadError('')
+        } catch (error) {
+          if (!controller.signal.aborted) setLoadError(isAccessDenied(error.status) ? 'authRequired' : 'loadError')
         } finally {
           if (!controller.signal.aborted) {
             request.current = null
@@ -433,13 +683,39 @@ window.__ModuleLoader__.load({
         }
       }, [open, refresh])
 
-      function removeFromList(id) {
-        // Discard a read that may have started before the deletion completed.
+      function invalidateRead() {
+        // A read started before a write can return a stale inbox snapshot.
         request.current?.abort()
         request.current = null
         setRefreshing(false)
+      }
+
+      function removeFromList(id) {
+        invalidateRead()
         setItems((previous) => previous.filter((item) => item.id !== id))
       }
+
+      function toggle(next) {
+        openRef.current = next
+        setOpen(next)
+      }
+
+      const { uploads, uploadFiles } = useFileUploads(INBOX + '/upload', {
+        maxBytes: MAX_INBOX_UPLOAD_BYTES,
+        tooLarge: t('uploadTooLarge'),
+        errorText: (error, status) => {
+          if (isAccessDenied(status)) return t('authRequired')
+          if (status === 413 || error === 'too-large') return t('uploadTooLarge')
+          if (error === 'inbox-full') return t('uploadFull')
+          return t('uploadError')
+        },
+        interrupted: t('uploadInterrupted'),
+        onSuccess: (file) => {
+          say(t('uploaded') + ' · ' + file.name)
+          invalidateRead()
+          if (openRef.current) refresh()
+        },
+      })
 
       return h(
         'section',
@@ -464,16 +740,29 @@ window.__ModuleLoader__.load({
               className: 'dn-btn ' + (open ? 'ghost' : 'primary') + ' small',
               'aria-expanded': open,
               'aria-controls': contentId,
-              onClick: () => setOpen(!open),
+              onClick: () => toggle(!open),
             }, t(open ? 'close' : 'open')),
+            h('button', {
+              type: 'button', className: 'dn-btn ghost small', 'aria-describedby': uploadHintId,
+              onClick: () => fileRef.current?.click(),
+            }, t('upload')),
+            h('input', {
+              ref: fileRef, type: 'file', multiple: true, hidden: true,
+              onChange: (e) => {
+                uploadFiles(e.target.files)
+                e.target.value = ''
+              },
+            }),
           ),
         ),
+        h('p', { className: 'dn-hint dn-inbox-upload-hint', id: uploadHintId }, t('uploadHint')),
+        h(UploadProgress, { uploads, saving: t('uploadSaving') }),
         h(
           'div',
           { className: 'dn-inbox-main', id: contentId, hidden: !open, 'aria-busy': refreshing },
-          open && loadFailed ? h('div', { className: 'dn-warn', role: 'status' }, t('loadError')) : null,
-          open && !items && !loadFailed ? h('div', { className: 'dn-empty', role: 'status' }, t('loading')) : null,
-          open && items?.length === 0 && !loadFailed ? h('div', { className: 'dn-empty' }, t('empty')) : null,
+          open && loadError ? h('div', { className: 'dn-warn', role: 'status' }, t(loadError)) : null,
+          open && !items && !loadError ? h('div', { className: 'dn-empty', role: 'status' }, t('loading')) : null,
+          open && items?.length === 0 && !loadError ? h('div', { className: 'dn-empty' }, t('empty')) : null,
           open && items?.length
             ? h('div', { className: 'dn-feed' }, items.map((item) =>
                 h(RemoteInboxItem, { key: item.id, item, locale, t, say, copy, onRemoved: removeFromList }),
@@ -670,7 +959,209 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function NearbyPanel({ inboxLocale }) {
+    function InstallRequests({ localeProps }) {
+      const { locale, t } = useLabels(localeProps, INSTALL_LABELS)
+      const [open, setOpen] = useState(false)
+      const [requests, setRequests] = useState(null)
+      const [refreshing, setRefreshing] = useState(false)
+      const [loadError, setLoadError] = useState('')
+      const [confirming, setConfirming] = useState('')
+      const [submitting, setSubmitting] = useState('')
+      const [decisionError, setDecisionError] = useState('')
+      const read = useRef(null)
+      const deciding = useRef(false)
+      const openRef = useRef(false)
+      const headingId = useId()
+      const contentId = useId()
+      const hasRunning = requests?.some((request) => request.status === 'running')
+      const pendingCount = requests?.filter((request) => request.status === 'pending').length || 0
+      const pollMs = hasRunning ? 2500 : 15000
+
+      const refresh = useCallback(async () => {
+        if (read.current) return
+        const controller = new AbortController()
+        read.current = controller
+        setRefreshing(true)
+        try {
+          const data = await call(INSTALL_REQUESTS, { signal: controller.signal, cache: 'no-store' })
+          if (controller.signal.aborted) return
+          if (data.ok !== true || !Array.isArray(data.requests)) throw new Error('bad-response')
+          setRequests(data.requests)
+          setLoadError('')
+        } catch (error) {
+          if (!controller.signal.aborted) setLoadError(isAccessDenied(error.status) ? 'authRequired' : 'loadError')
+        } finally {
+          if (read.current === controller) {
+            read.current = null
+            setRefreshing(false)
+          }
+        }
+      }, [])
+
+      useEffect(() => {
+        if (!open) return
+        openRef.current = true
+        function refreshVisible() {
+          if (document.visibilityState !== 'hidden') refresh()
+        }
+        refreshVisible()
+        document.addEventListener('visibilitychange', refreshVisible)
+        return () => {
+          openRef.current = false
+          document.removeEventListener('visibilitychange', refreshVisible)
+          read.current?.abort()
+          read.current = null
+        }
+      }, [open, refresh])
+
+      useEffect(() => {
+        if (!open) return
+        const timer = setInterval(() => {
+          if (document.visibilityState !== 'hidden') refresh()
+        }, pollMs)
+        return () => clearInterval(timer)
+      }, [open, pollMs, refresh])
+
+      async function decide(id, approve) {
+        if (deciding.current) return
+        deciding.current = true
+        setSubmitting(id)
+        setDecisionError('')
+        try {
+          const data = await call(INSTALL_REQUESTS + '/decision', {
+            method: 'POST', body: JSON.stringify({ id, approve }),
+          })
+          if (data.ok !== true || data.request?.id !== id) throw new Error('bad-response')
+          setRequests((current) => current.map((request) => request.id === id ? data.request : request))
+          setConfirming('')
+        } catch (error) {
+          const errors = { 'install-expired': 'requestExpired', 'install-busy': 'anotherInstalling' }
+          if (isAccessDenied(error.status)) setDecisionError('authRequired')
+          else setDecisionError(Object.hasOwn(errors, error.message) ? errors[error.message] : 'decisionError')
+        } finally {
+          // A GET started before the decision may contain an older status.
+          read.current?.abort()
+          read.current = null
+          deciding.current = false
+          setSubmitting('')
+          if (openRef.current) refresh()
+          else setRefreshing(false)
+        }
+      }
+
+      function toggle() {
+        openRef.current = !open
+        setOpen(!open)
+        setConfirming('')
+      }
+
+      return h('section', { className: 'dn-card dn-inbox dn-install', 'aria-labelledby': headingId },
+        h('div', { className: 'dn-inbox-head' },
+          h('div', null,
+            h('h2', { className: 'dn-h2', id: headingId }, t('title'),
+              open && pendingCount ? ' · ' + pendingCount + ' ' + t('pending') : '',
+            ),
+            h('p', { className: 'dn-hint' }, t('hint')),
+          ),
+          h('div', { className: 'dn-acts' },
+            open ? h('button', { type: 'button', className: 'dn-btn ghost small', disabled: refreshing, onClick: refresh }, t('refresh')) : null,
+            h('button', {
+              type: 'button', className: 'dn-btn ' + (open ? 'ghost' : 'primary') + ' small',
+              'aria-expanded': open, 'aria-controls': contentId, onClick: toggle,
+            }, t(open ? 'close' : 'open')),
+          ),
+        ),
+        h('div', { className: 'dn-inbox-main', id: contentId, hidden: !open },
+          open && loadError ? h('div', { className: 'dn-warn', role: 'status' }, t(loadError)) : null,
+          open && decisionError && decisionError !== loadError ? h('div', { className: 'dn-warn', role: 'alert' }, t(decisionError)) : null,
+          open && !requests && !loadError ? h('div', { className: 'dn-empty', role: 'status' }, t('loading')) : null,
+          open && requests?.length === 0 && !loadError ? h('div', { className: 'dn-empty' }, t('empty')) : null,
+          open && requests?.length ? h('div', { className: 'dn-feed' }, requests.map((request) =>
+            h(InstallRequestItem, {
+              key: request.id, request, locale, t,
+              confirming: confirming === request.id,
+              submitting: submitting === request.id,
+              disabled: !!submitting || !!loadError,
+              hasRunning,
+              onConfirm: () => setConfirming(confirming === request.id ? '' : request.id),
+              decide: (approve) => decide(request.id, approve),
+            }),
+          )) : null,
+        ),
+      )
+    }
+
+    function InstallRequestItem({ request, locale, t, confirming, submitting, disabled, hasRunning, onConfirm, decide }) {
+      const { kind, title, status, from, target, createdAt, details = {}, result } = request
+      const titleId = useId()
+      const confirmId = useId()
+      const isPack = kind === 'pack'
+      const date = createdAt ? new Date(createdAt).toLocaleString(locale, {
+        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+      }) : ''
+
+      function field(key, value) {
+        if (value === undefined || value === null || value === '') return null
+        return h(React.Fragment, { key }, h('dt', null, t(key, key)), h('dd', null, value))
+      }
+
+      return h('article', { className: 'dn-item', 'aria-labelledby': titleId },
+        h('div', { className: 'dn-bd' },
+          h('div', { className: 'dn-install-title' },
+            h('h3', { className: 'dn-t1', id: titleId }, title || t(kind, kind)),
+            h('span', { className: 'dn-chip', role: 'status' }, t(status, status)),
+          ),
+          h('div', { className: 'dn-meta' }, t(kind, kind)),
+          h('dl', { className: 'dn-install-details' },
+            field('from', from || t('phone')),
+            field('target', target || t('computer')),
+            field('created', date),
+            field('name', details.name !== title ? details.name : null),
+            field('skillId', kind === 'skill' && details.id !== title ? details.id : null),
+            field('version', isPack ? null : details.version || t('unspecifiedVersion')),
+            field('action', isPack ? null : t('install')),
+            field('size', typeof details.size === 'number' ? fmtSize(details.size) : null),
+            field('sha256', details.sha256 ? h('code', null, details.sha256) : null),
+          ),
+          details.description ? h('p', { className: 'dn-hint dn-install-description' }, details.description) : null,
+          details.rows?.length ? h('ul', { className: 'dn-install-rows', 'aria-label': t('changes') }, details.rows.map((row) =>
+            h('li', { key: row.name },
+              h('code', null, row.name),
+              h('div', { className: 'dn-meta' },
+                t('version'), ' ', row.version || t(row.action === 'install' ? 'unpinnedVersion' : 'unspecifiedVersion'),
+                ' · ', t(row.action, row.action),
+              ),
+              row.note ? h('div', { className: 'dn-meta' }, row.note) : null,
+            ),
+          )) : null,
+          result ? h('div', null,
+            h('dl', { className: 'dn-install-details' },
+              field('installed', result.installed), field('failedPackage', result.failed),
+            ),
+            result.error ? h('div', { className: 'dn-error' }, result.error) : null,
+            result.restart || result.application === 'restart-required' ? h('div', { className: 'dn-warn' }, t('restart')) : null,
+          ) : null,
+          status === 'pending' ? h('div', null,
+            h('div', { className: 'dn-acts' },
+              h('button', {
+                type: 'button', className: 'dn-btn primary small', disabled: disabled || hasRunning,
+                'aria-expanded': confirming, 'aria-controls': confirmId, onClick: onConfirm,
+              }, submitting ? t('submitting') : t('approve')),
+              h('button', { type: 'button', className: 'dn-btn ghost small dn-reject', disabled, onClick: () => decide(false) }, t('reject')),
+            ),
+            h('div', { className: 'dn-warn', id: confirmId, hidden: !confirming },
+              t('confirmHint'),
+              h('div', { className: 'dn-acts' },
+                h('button', { type: 'button', className: 'dn-btn ghost small', disabled: submitting, onClick: onConfirm }, t('cancel')),
+                h('button', { type: 'button', className: 'dn-btn primary small', disabled: disabled || hasRunning, onClick: () => decide(true) }, t('confirm')),
+              ),
+            ),
+          ) : null,
+        ),
+      )
+    }
+
+    function NearbyPanel({ inboxLocale, installLocale }) {
       const [data, setData] = useState(null)
       const [qr, setQr] = useState('')
       const [bigQr, setBigQr] = useState(false)
@@ -681,7 +1172,6 @@ window.__ModuleLoader__.load({
       const [minutes, setMinutes] = useState(120)
       const [card, setCard] = useState({ title: '', tags: '', body: '' })
       const [showCard, setShowCard] = useState(false)
-      const [uploads, setUploads] = useState([])
       const [note, setNote] = useState('')
       const [nearby, setNearby] = useState(null)
       const [skills, setSkills] = useState(null)
@@ -791,47 +1281,20 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function uploadHostFiles(files) {
-        if (!files || !files.length) return
-        const list = Array.prototype.slice.call(files)
-        list.forEach(async (file) => {
-          const id = Math.random().toString(36).slice(2)
-          setUploads((u) => u.concat([{ id, name: file.name, pct: 0 }]))
-          try {
-            await new Promise((resolve, reject) => {
-              const xhr = new XMLHttpRequest()
-              xhr.open('POST', API + '/share?name=' + encodeURIComponent(file.name))
-              xhr.setRequestHeader('x-dsh-nearby', '1')
-              xhr.upload.onprogress = (e) => {
-                if (!e.lengthComputable) return
-                const pct = Math.round((e.loaded / e.total) * 100)
-                setUploads((u) => u.map((x) => (x.id === id ? Object.assign({}, x, { pct }) : x)))
-              }
-              xhr.onload = () => {
-                let ok = false
-                let msg = ''
-                try {
-                  const d = JSON.parse(xhr.responseText)
-                  ok = !!(d && d.ok)
-                  msg = (d && (d.detail || d.error)) || ''
-                } catch {
-                  /* ignore */
-                }
-                if (ok) resolve()
-                else reject(new Error(msg || '上传失败'))
-              }
-              xhr.onerror = () => reject(new Error('上传中断'))
-              xhr.send(file)
-            })
-            say('已放进房间：' + file.name)
-            setUploads((u) => u.filter((x) => x.id !== id))
-            refresh()
-          } catch (e) {
-            say(e.message || '上传失败', true)
-            setUploads((u) => u.map((x) => (x.id === id ? Object.assign({}, x, { failed: true }) : x)))
-          }
-        })
-      }
+      const maxRoomUploadBytes = room?.maxFileBytes ?? (room?.relay?.state === 'up'
+        ? MAX_ROOM_RELAY_UPLOAD_BYTES : data?.maxFileBytes ?? MAX_INBOX_UPLOAD_BYTES)
+      const roomUploadLimit = fmtSize(maxRoomUploadBytes, true)
+      const { uploads: roomUploads, uploadFiles: uploadHostFiles } = useFileUploads('/share', {
+        maxBytes: maxRoomUploadBytes,
+        tooLarge: '文件超过房间的 ' + roomUploadLimit + ' 上限',
+        errorText: (message, status) => status === 413 ? '文件超过当前房间的单文件上限' : message || '上传失败',
+        interrupted: '上传中断',
+        onSuccess: (file) => {
+          say('已放进房间：' + file.name)
+          refresh()
+        },
+        onError: (message) => say(message, true),
+      })
 
       async function shareCard() {
         if (!card.body.trim()) {
@@ -1131,6 +1594,7 @@ window.__ModuleLoader__.load({
           ),
 
           h(RemoteInbox, { ...inboxLocale, say, copy }),
+          h(InstallRequests, { localeProps: installLocale }),
           err ? h('div', { className: 'dn-warn' }, err) : null,
           !data && !err ? h('div', { className: 'dn-spin', style: { marginTop: 20 } }, '读取中…') : null,
 
@@ -1467,7 +1931,7 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'dn-card' },
             h('div', { className: 'dn-h2' }, '放到房间里'),
-            h('p', { className: 'dn-hint' }, '你放进去的东西，房间里所有人都能看到、能保存。'),
+            h('p', { className: 'dn-hint' }, '房间里所有人都能看到和保存。单个文件最多 ' + roomUploadLimit + '。'),
             h(
               'div',
               { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
@@ -1746,28 +2210,7 @@ window.__ModuleLoader__.load({
                     : null,
                 )
               : null,
-            uploads.length
-              ? h(
-                  'div',
-                  { className: 'dn-upload' },
-                  uploads.map((u) =>
-                    h(
-                      'div',
-                      { key: u.id },
-                      h(
-                        'div',
-                        { className: 'dn-line' },
-                        u.name + (u.failed ? ' · 失败' : ' · ' + u.pct + '%'),
-                      ),
-                      h(
-                        'div',
-                        { className: 'dn-bar' },
-                        h('i', { style: { width: u.pct + '%' } }),
-                      ),
-                    ),
-                  ),
-                )
-              : null,
+            h(UploadProgress, { uploads: roomUploads, saving: '正在保存到房间…' }),
             showCard
               ? h(
                   'div',
@@ -2016,15 +2459,20 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const locale = ctx.get?.('locale')
         if (locale) ctx.effect(() => {
-          const unregister = Object.entries(INBOX_LABELS).map(([id, labels]) => locale.register(INBOX_LOCALE, id, labels))
+          const unregister = [
+            ...Object.entries(INBOX_LABELS).map(([id, labels]) => locale.register(INBOX_LOCALE, id, labels)),
+            ...Object.entries(INSTALL_LABELS).map(([id, labels]) => locale.register(INSTALL_LOCALE, id, labels)),
+          ]
           return () => unregister.forEach((dispose) => dispose())
         })
-        const inboxLocale = {
+        const localeProps = (namespace) => ({
           getLocale: () => locale?.getSnapshot().active ?? 'zh',
           subscribe: (listener) => locale?.subscribe(listener) ?? (() => {}),
-          translate: locale?.bind(INBOX_LOCALE),
-        }
-        const Panel = () => h(NearbyPanel, { inboxLocale })
+          translate: locale?.bind(namespace),
+        })
+        const inboxLocale = localeProps(INBOX_LOCALE)
+        const installLocale = localeProps(INSTALL_LOCALE)
+        const Panel = () => h(NearbyPanel, { inboxLocale, installLocale })
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
             { name: 'sidebar.panellist', id: 'dsh-nearby', order: 40, label: '邻座' },

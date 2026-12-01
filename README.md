@@ -8,7 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-37E3B5.svg)](LICENSE)
 [![DSH Plugin](https://img.shields.io/badge/DSH-plugin-0A0F0E.svg)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
-[![Version](https://img.shields.io/badge/version-0.7.0-37E3B5.svg)](https://github.com/Azhu9701/dsh-nearby/releases)
+[![Version](https://img.shields.io/npm/v/dsh-nearby?color=37E3B5)](https://github.com/Azhu9701/dsh-nearby/releases)
 
 [中文](README.md) · [English](README.en.md)
 
@@ -75,12 +75,12 @@ dsh plugin --profile web add github:Azhu9701/dsh-nearby
 
 ### 从 DSH 手机 App 使用邻座
 
-在已配对的电脑上把邻座升级到 **0.9.0**，并使用支持第三方扩展的 [DSH 移动端插件](https://github.com/WNLUO/dsh-mobile-plugin)。手机打开 **设置 → 扩展**，安装或更新 **邻座 NextSeat**。从右侧栏打开邻座时，App 会在有多台配对电脑时让你选一台。要换电脑，退出扩展后重新打开。
+在已配对的电脑上把邻座升级到 **0.10.0**，并使用支持第三方扩展的 [DSH 移动端插件](https://github.com/WNLUO/dsh-mobile-plugin)。手机打开 **设置 → 扩展**，安装或更新 **邻座 NextSeat**。从右侧栏打开邻座时，App 会在有多台配对电脑时让你选一台。要换电脑，退出扩展后重新打开。
 
-- **发到这台电脑的收件箱**。通过 App 已配对的连接直接发送，电脑端在 **邻座 → 远程收件箱** 查看，即使没有开房也能收。收件在关房和重启后保留，房间访客看不到。
-- **发到这台电脑的房间**。选中当前房间后再发，持有访客链接的人能看到。需要给外地的访客发链接时，可单独开通远程访客链接。
-
-可发送文件、留言、提示词和电脑上的技能包或插件。手机单文件上传和保存上限均为 8 MiB，更大的房间文件可通过访客页传输。插件和技能仍在电脑端安装。
+- **收件与分享**。通过配对连接，发送文件、留言、提示词、技能包和插件包到所选电脑的收件箱或房间。手机可查看全文、导入提示词、清理收件箱。收件在关房和重启后保留，房间访客看不到。
+- **管理房间**。设主持人和时长，查看参与者、房间码、二维码和访客链接，也可开关远程访客链接。
+- **安装技能或插件**。在收到的 ZIP 上选安装类型，或粘贴插件码先预览，再提交请求。到手机 App 的 **电脑插件 → 邻座 → 安装请求** 审核并确认。该页面需要设备有管理权限，也可从电脑上的邻座确认。安装在选定电脑执行，结果在手机扩展可见。
+- **收发大文件**。手机扩展支持单文件上传和保存 8 MiB。更大的文件可在 App 的 **电脑插件 → 邻座** 中收发，需要设备有管理权限。远程收件箱单文件上限为 2 GiB。房间启用远程访客链接时，房主从网页上传到房间的单文件上限为 95 MiB。
 
 ### 分享插件：一串码，装回一整套
 
@@ -121,7 +121,7 @@ flowchart LR
 
 ## 安全与隐私
 
-- **宿主接口走 DSH 的访问检查**：`/dsh-nearby/api/*` 每条路由先调 DSH `connection.requestRejection`，与 DSH 自己的页面同级——Host/Origin 栅栏挡 DNS rebinding 与跨站调用，浏览器登录态（或 API 凭据）才算通过。装在缺少该服务的旧宿主上时自动跳过这一层。
+- **宿主接口沿用 DSH 的访问检查**。移动扩展、远程收件箱和安装确认接口要求通过 DSH 的 Host、Origin 与会话检查。早期 DSH 缺少连接认证服务时，旧版桌面房间接口沿用原有兼容行为。
 - **私网闸门**：访客页默认只接受私有网段来源（127/10/172.16-31/192.168/169.254/ULA/链路本地），公网 IP 一律拒绝。
 - **token 鉴权**：房间使用 32 字节随机 token；宿主侧变更接口另要求自定义请求头，作为访问检查之外的第二道。
 - **文件名净化**：上传文件名会净化；zip 技能包安装前检查绝对路径、`..` 与符号链接。

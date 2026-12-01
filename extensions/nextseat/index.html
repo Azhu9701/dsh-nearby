@@ -24,6 +24,57 @@
 
   <p id="message" role="status" hidden></p>
 
+  <details class="panel">
+    <summary>访客房间管理</summary>
+    <fieldset id="room-controls" aria-label="访客房间管理" disabled>
+      <p id="room-loading">正在读取所选电脑的房间…</p>
+      <form id="open" hidden>
+        <fieldset id="room-options" class="form-fields" aria-label="房间选项" hidden disabled>
+          <label>主持人称呼 <input id="open-host-name" name="hostName" maxlength="40"></label>
+          <label>开放时长（分钟） <input name="minutes" type="number" min="5" max="480" step="1" value="120" required></label>
+        </fieldset>
+        <label>房间名称（可选） <input id="open-room-name" name="name" maxlength="48"></label>
+        <label class="check"><input name="relay" type="checkbox"> 启用远程访客链接</label>
+        <button class="primary">开房</button>
+      </form>
+      <div id="room" hidden>
+        <div class="split"><h2 id="room-name"></h2><button id="close" class="danger" type="button">关房</button></div>
+        <p id="room-info"></p>
+        <p id="relay-state" role="status"></p>
+        <div class="links">
+          <button id="room-relay" type="button" aria-describedby="relay-state" hidden>启用远程访客链接</button>
+          <a id="room-link" rel="noopener noreferrer" hidden>打开访客页</a>
+          <button id="invite" type="button" hidden>邀请访客</button>
+          <button id="copy-room-link" type="button" hidden>复制链接</button>
+          <button id="show-qr" type="button" aria-controls="qr" aria-expanded="false" hidden>二维码</button>
+        </div>
+        <label id="link-label" class="link-field" hidden>当前访客链接 <input id="join-url" readonly></label>
+        <img id="qr" alt="访客扫码入房" width="200" height="200" hidden>
+        <details id="room-other-links" class="subpanel" hidden>
+          <summary>其他访客链接</summary>
+          <ul id="room-links"></ul>
+        </details>
+        <details id="room-participants" class="subpanel" hidden>
+          <summary id="participants-summary">访客</summary>
+          <ul id="participants-list"></ul>
+        </details>
+      </div>
+    </fieldset>
+  </details>
+
+  <details class="panel" id="nearby-panel">
+    <summary>附近设备与房间码</summary>
+    <p>房间码查找所选电脑附近的房间。打开局域网访客链接时，手机要连到房间所在的局域网。跨网络访问需要房主提供远程访客链接。</p>
+    <fieldset id="nearby-controls" aria-label="查找房间" disabled>
+      <form id="match">
+        <label>4 位房间码或访客链接 <input name="code" required maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <button>查找房间</button>
+      </form>
+    </fieldset>
+    <p id="match-result" aria-live="polite"></p>
+    <ul id="nearby"></ul>
+  </details>
+
   <section aria-labelledby="share-title">
     <h2 id="share-title">分享内容</h2>
     <p id="upgrade" hidden>升级这台电脑上的邻座，即可使用电脑收件箱和更多分享类型。当前版本支持分享到房间。</p>
@@ -52,6 +103,10 @@
         <p id="upload-label" role="status"></p>
         <progress id="upload-progress" aria-label="文件上传进度"></progress>
       </div>
+      <details id="large-file-help" hidden>
+        <summary>上传大文件</summary>
+        <p id="large-file-instructions"></p>
+      </details>
       <details>
         <summary>提示词卡片</summary>
         <form id="card">
@@ -63,56 +118,62 @@
       </details>
       <details id="skills" hidden><summary>电脑上的技能</summary><ul id="skill-list"></ul></details>
       <details id="plugins"><summary>电脑上的本地插件</summary><ul id="plugin-list"></ul></details>
-      <details id="packs" hidden>
-        <summary>插件组合</summary>
+    </fieldset>
+    <details id="packs" class="subpanel" hidden>
+      <summary>插件组合</summary>
+      <fieldset id="pack-controls" aria-label="插件组合" disabled>
         <form id="pack">
           <ul id="pack-list"></ul>
-          <button id="share-pack" disabled>分享所选插件</button>
+          <div class="item-actions">
+            <button id="share-pack" disabled>分享所选插件</button>
+            <button id="export-pack" type="button" disabled hidden>生成插件码</button>
+          </div>
         </form>
-      </details>
-    </fieldset>
+        <div id="pack-output" class="item-detail" hidden>
+          <p id="exported-pack-summary"></p>
+          <label>已生成的插件码 <textarea id="exported-pack" rows="3" readonly></textarea></label>
+          <button id="copy-exported-pack" type="button">复制插件码</button>
+        </div>
+      </fieldset>
+    </details>
   </section>
+
+  <details id="receive-pack-panel" class="panel" hidden>
+    <summary>接收插件码</summary>
+    <fieldset id="receive-pack-controls" aria-label="接收插件码" disabled>
+      <form id="receive-pack">
+        <label>插件码
+          <textarea id="received-code" required maxlength="80000" rows="3" placeholder="NSP1-…" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="paste-pack-hint"></textarea>
+        </label>
+        <small id="paste-pack-hint">可长按输入框，使用系统菜单粘贴。</small>
+        <div class="item-actions">
+          <button>预览安装</button>
+          <button id="paste-pack" type="button" hidden>从剪贴板粘贴</button>
+        </div>
+      </form>
+      <div id="received-pack-preview" class="item-detail"></div>
+    </fieldset>
+  </details>
+
+  <details id="install-panel" class="panel" hidden>
+    <summary id="install-summary">安装请求</summary>
+    <p>打开 App 的「电脑插件 → 邻座 → 安装请求」确认（需要配对设备的管理权限），也可直接在同一台电脑的邻座确认。待确认的申请保留 30 分钟。</p>
+    <p id="install-load-status" role="status"></p>
+    <ul id="install-requests"></ul>
+  </details>
 
   <section id="feed" aria-labelledby="feed-title" hidden>
     <h2 id="feed-title"></h2>
     <ul id="items"></ul>
   </section>
-
-  <details class="panel">
-    <summary>访客房间管理</summary>
-    <fieldset id="room-controls" aria-label="访客房间管理" disabled>
-      <p id="room-loading">正在读取所选电脑的房间…</p>
-      <form id="open" hidden>
-        <label>房间名称（可选） <input name="name" maxlength="48"></label>
-        <label class="check"><input name="relay" type="checkbox"> 启用远程访客链接</label>
-        <button class="primary">开房</button>
-      </form>
-      <div id="room" hidden>
-        <div class="split"><h2 id="room-name"></h2><button id="close" class="danger" type="button">关房</button></div>
-        <p id="room-info"></p>
-        <p id="relay-state"></p>
-        <div class="links">
-          <a id="room-link" rel="noopener noreferrer" hidden>打开访客页</a>
-          <button id="show-qr" type="button" aria-controls="qr" aria-expanded="false">二维码</button>
-        </div>
-        <label id="link-label" hidden>访客链接 <input id="join-url" readonly></label>
-        <img id="qr" alt="访客扫码入房" width="200" height="200" hidden>
-      </div>
-    </fieldset>
-  </details>
-
-  <details class="panel" id="nearby-panel">
-    <summary>附近房间与房间码</summary>
-    <p>房间码查找所选电脑附近的房间。打开局域网访客链接时，手机要连到房间所在的局域网。跨网络访问需要房主提供远程访客链接。</p>
-    <fieldset id="nearby-controls" aria-label="查找房间" disabled>
-      <form id="match">
-        <label>4 位房间码或访客链接 <input name="code" required maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-        <button>查找房间</button>
-      </form>
-    </fieldset>
-    <p id="match-result" aria-live="polite"></p>
-    <ul id="nearby"></ul>
-  </details>
 </main>
+
+<dialog id="confirmation" aria-labelledby="confirmation-text">
+  <p id="confirmation-text"></p>
+  <form method="dialog" class="item-actions">
+    <button value="cancel" autofocus>取消</button>
+    <button id="confirmation-action" class="primary" value="confirm">确认</button>
+  </form>
+</dialog>
 </body>
 </html>

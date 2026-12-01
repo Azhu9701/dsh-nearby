@@ -8,7 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-37E3B5.svg)](LICENSE)
 [![DSH Plugin](https://img.shields.io/badge/DSH-plugin-0A0F0E.svg)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
-[![Version](https://img.shields.io/badge/version-0.7.0-37E3B5.svg)](https://github.com/Azhu9701/dsh-nearby/releases)
+[![Version](https://img.shields.io/npm/v/dsh-nearby?color=37E3B5)](https://github.com/Azhu9701/dsh-nearby/releases)
 
 [中文](README.md) · [English](README.en.md)
 
@@ -75,12 +75,12 @@ Reload when prompted (or press the refresh button in the sidebar), then open the
 
 ### Use NextSeat in the DSH mobile app
 
-On your paired computer, install NextSeat **0.9.0** or later and a version of the [DSH mobile plugin](https://github.com/WNLUO/dsh-mobile-plugin) that supports third-party extensions. On your phone, install or update **NextSeat** in **Settings → Extensions**. Open NextSeat from the sidebar and choose a computer if you have several paired. Reopen the extension to choose another computer.
+On your paired computer, install NextSeat **0.10.0** or later and a version of the [DSH mobile plugin](https://github.com/WNLUO/dsh-mobile-plugin) that supports third-party extensions. On your phone, install or update **NextSeat** in **Settings → Extensions**. Open NextSeat from the sidebar and choose a computer if you have several paired. Reopen the extension to choose another computer.
 
-- **Send to this computer’s inbox.** The App uses its existing paired connection. Open **NextSeat → Remote inbox** on the computer to see shares. The inbox works without an open room and keeps items after closing a room or restarting DSH. Room guests cannot see it.
-- **Share with a room on this computer.** Select the current room to share with guests who have its link. Turn on the remote guest link to invite guests outside the local network.
-
-Send files, notes, prompts, or skill and plugin packages from the computer. The phone can upload or save up to 8 MiB per file. Use the guest page for larger room files. Install plugins and skills on the computer.
+- **Send and receive.** Share files, notes, prompts, skills, and plugins with the selected computer's inbox or room over the paired connection. The phone can view full content, import prompts and clear the inbox. The inbox persists after room closure and restart, and room guests have no inbox access.
+- **Manage a room.** Set the host name and duration, see participants, copy the invitation, and turn the remote guest link on or off.
+- **Install skills or plugins.** Choose an installation type on a received ZIP or paste a plugin code and preview it. Submit a request, then open **Computer plugins → NextSeat → Installation requests** in the App to confirm it with device management permission. You can also confirm from NextSeat on the computer. Installation runs on the selected computer and the extension shows the result.
+- **Transfer larger files.** The extension can pick or save files up to 8 MiB. For larger files, open **Computer plugins → NextSeat** in the App with device management permission. The remote inbox accepts files up to 2 GiB. When the remote guest link is active, the host can upload up to 95 MiB per file from the web panel into the room.
 
 ### Share plugins: one code, a whole setup
 
@@ -121,7 +121,7 @@ Example: ask the agent to "open a room and share this skill with the people here
 
 ## Security & privacy
 
-- **Host routes go through DSH's access check**: every `/dsh-nearby/api/*` route asks `connection.requestRejection` first, the same gate DSH's own pages use — the Host/Origin fence defeats DNS rebinding and cross-site calls, and only a browser session (or API credential) gets through. On an older host without that service the layer is skipped.
+- **Host routes use DSH's access checks**. The mobile extension, remote inbox, and installation approval routes require DSH's Host, Origin, and session checks. The original desktop room routes retain their compatibility behavior on early versions of DSH without the connection authentication service.
 - **Private-network gate**: the guest page only accepts private sources by default (127/10/172.16-31/192.168/169.254/ULA/link-local); public IPs are rejected.
 - **Token auth**: each room uses a 32-byte random token; host mutation endpoints additionally require a custom header as a second layer behind the access check.
 - **Filename sanitising**: uploads are sanitised; skill zips are checked for absolute paths, `..` and symlinks before install.

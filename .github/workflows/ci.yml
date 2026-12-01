@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --ignore-scripts
       - name: Syntax check
         run: npm run check
       # The manifest, screenshot list and the host-route trust fence are all
@@ -27,7 +29,7 @@ jobs:
           tarball=$(npm pack --silent --pack-destination /tmp)
           echo "packed: $tarball"
           tar -tzf "/tmp/$tarball" > /tmp/pack-files.txt
-          for want in package/cordis.patch.yml package/client.js package/index.js package/remote-inbox.js package/guest.html package/screenshots.json package/extensions/nextseat/manifest.json package/extensions/nextseat/index.html package/extensions/nextseat/app.js; do
+          for want in package/cordis.patch.yml package/client.js package/index.js package/archive.js package/remote-inbox.js package/guest.html package/screenshots.json package/extensions/nextseat/manifest.json package/extensions/nextseat/index.html package/extensions/nextseat/app.js; do
             grep -qx "$want" /tmp/pack-files.txt || { echo "missing from tarball: $want"; exit 1; }
           done
           if grep -q '^package/test/' /tmp/pack-files.txt; then
