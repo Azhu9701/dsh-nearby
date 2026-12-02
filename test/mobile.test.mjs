@@ -16,6 +16,7 @@ const root = new URL('../', import.meta.url)
 const cookie = 'fixture-session'
 const require = createRequire(import.meta.url)
 const os = require('node:os')
+const dgram = require('node:dgram')
 let generation = 0
 
 async function fixtureDirectory(t) {
@@ -37,7 +38,9 @@ async function startHost(t, directory) {
   const routes = new Map()
   const disposers = []
   const admit = (req) => req.headers.cookie === cookie ? { peer: {} } : { rejection: 401 }
+  const brokenGate = { admit() { throw new Error('Connection authentication is unavailable to the plugin') } }
   let gate = { admit }
+  let carrierAuth = false
   const changes = []
   const bundles = [
     { name: 'example-dsh-addon', version: '1.2.3', installed: true, installTarget: { spec: 'example-dsh-addon' } },
@@ -49,17 +52,36 @@ async function startHost(t, directory) {
       return { changed: true, application: 'applied' }
     },
   }
-  plugin.apply({
-    get: (key) => ({ connection: gate, pluginManager: manager })[key],
-    effect(register) { disposers.push(register()) },
-    inject() {},
-    tools: { register() {} },
-    webServer: { register(route) { routes.set(route.path, route.handler) } },
+  const skills = []
+  const createSocket = dgram.createSocket
+  const mockDiscovery = t.mock.method(dgram, 'createSocket', (options, ...args) => {
+    if (options?.reuseAddr) throw new Error('Disable LAN discovery for the fixture')
+    return createSocket(options, ...args)
   })
+  syncBuiltinESMExports()
+  try {
+    plugin.apply({
+      get: (key) => ({ connection: gate, pluginManager: manager })[key],
+      effect(register) { disposers.push(register()) },
+      inject(keys, apply) {
+        if (keys.includes('skills')) apply({ skills: { list: async () => skills } })
+      },
+      tools: { register() {} },
+      webServer: { register(route) { routes.set(route.path, route) } },
+    })
+  } finally {
+    mockDiscovery.mock.restore()
+    syncBuiltinESMExports()
+  }
   const server = createServer((req, res) => {
-    const handler = routes.get(new URL(req.url, 'http://localhost').pathname)
-    if (handler) return void handler(req, res)
-    res.writeHead(404).end()
+    const url = new URL(req.url, 'http://' + req.headers.host)
+    const route = routes.get(url.pathname)
+    if (!route) return void res.writeHead(404).end()
+    if (!carrierAuth || route.auth !== 'required') return void route.handler(req, res)
+    if (req.headers.origin && req.headers.origin !== url.origin) return void res.writeHead(403).end()
+    const admission = admit(req)
+    if (admission.rejection) return void res.writeHead(admission.rejection).end()
+    return void route.handler(req, res, admission.peer)
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   let stopping
@@ -82,14 +104,25 @@ async function startHost(t, directory) {
   return {
     mobile: (path, data, headers) => call(mobilePrefix, path, data, headers),
     desktop: (path, data, headers) => call(desktopPrefix, path, data, { 'x-dsh-nearby': '1', ...headers }),
-    upload: (name, bytes) => fetch(`${origin}${desktopPrefix}remote-inbox/upload?${new URLSearchParams({ name })}`, {
-      method: 'POST', headers: { cookie, 'x-dsh-nearby': '1', 'content-type': 'application/octet-stream' }, body: bytes,
-    }),
+    upload: (name, bytes, roomId) => {
+      const path = roomId === undefined ? 'remote-inbox/upload' : 'share'
+      const query = new URLSearchParams({ name })
+      if (roomId !== undefined) query.set('roomId', roomId)
+      return fetch(`${origin}${desktopPrefix}${path}?${query}`, {
+        method: 'POST', headers: { cookie, 'x-dsh-nearby': '1', 'content-type': 'application/octet-stream' }, body: bytes,
+      })
+    },
     bundles,
     changes,
-    authenticate: (mode) => { gate = mode === 'admit' ? { admit } : mode === 'legacy' ? {
-      requestRejection: (req) => req.headers.cookie === cookie ? undefined : 401,
-    } : undefined },
+    skills,
+    authenticate(mode) {
+      carrierAuth = mode === 'carrier'
+      gate = {
+        carrier: brokenGate,
+        admit: { admit },
+        legacy: { requestRejection: (req) => req.headers.cookie === cookie ? undefined : 401 },
+      }[mode]
+    },
     stop,
   }
 }
@@ -113,6 +146,7 @@ test('ships an installable mobile extension with a restricted data service', asy
   assert.equal(pkg.exports['./package.json'], './package.json')
   assert.equal(pkg.dshMobileExtensions, 'extensions')
   assert.equal(manifest.entry.device, 'require')
+  assert.deepEqual([...manifest.capabilities].sort(), ['file.pick', 'file.save', 'host.data', 'storage'])
   assert.ok(pkg.files.includes('extensions/**'))
   assert.ok(pkg.files.includes('remote-inbox.js'))
   assert.deepEqual(manifest.hostData, { service: 'dsh-nearby', match: [mobilePrefix] })
@@ -147,6 +181,103 @@ test('keeps the original mobile room protocol and authenticates its routes', asy
   assert.equal(desktopState.room.items.length, 3)
   await expectJson(mobile('close', {}))
   assert.equal((await expectJson(mobile('state'))).room, null)
+})
+
+test('uses the authenticated DSH request for opening rooms and sharing', async (t) => {
+  const host = await startHost(t, await fixtureDirectory(t))
+  host.authenticate('carrier')
+
+  assert.equal((await host.desktop('state', undefined, { cookie: '' })).status, 401)
+  assert.equal((await host.mobile('open', {}, { cookie: '' })).status, 401)
+  assert.equal((await host.desktop('remote-inbox', undefined, { cookie: '' })).status, 401)
+  assert.equal((await host.mobile('state', undefined, { origin: 'https://example.invalid' })).status, 403)
+  assert.equal((await host.desktop('open', {}, { 'x-dsh-nearby': '' })).status, 403)
+
+  const idle = await expectJson(host.mobile('state'))
+  await expectJson(host.mobile('open', { hostId: idle.hostId, name: 'NextSeat room' }))
+  const { room } = await expectJson(host.mobile('state'))
+  const target = { hostId: idle.hostId, scope: 'room', roomId: room.id }
+  await expectJson(host.mobile('send', { target, kind: 'note', text: 'Hello from the phone' }))
+  await expectJson(host.desktop('share-card', { title: 'Checklist', body: 'Check the attachment.' }))
+  assert.equal((await expectJson(host.desktop('state'))).room.items.length, 2)
+  assert.equal((await host.desktop('remote-inbox')).status, 200)
+  await expectJson(host.mobile('close', { hostId: idle.hostId, roomId: room.id }))
+  assert.equal((await expectJson(host.desktop('state'))).room, null)
+})
+
+test('keeps desktop drafts and private shares bound to their destination', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const host = await startHost(t, directory)
+  const skill = join(directory, 'share-test-skill')
+  const plugin = join(directory, 'share-test-plugin')
+  await Promise.all([mkdir(skill), mkdir(plugin)])
+  const skillDoc = join(skill, 'SKILL.md')
+  await writeFile(skillDoc, '---\nname: share-test-skill\ndescription: Test skill\n---\nShare test\n')
+  await writeFile(join(plugin, 'package.json'), JSON.stringify({ name: 'share-test-plugin', version: '1.0.0' }))
+  host.skills.push({ name: 'share-test-skill', path: skillDoc })
+  host.bundles.push({ name: 'share-test-plugin', version: '1.0.0', installed: true, installTarget: { spec: `link:${plugin}` } })
+  host.authenticate('carrier')
+  const { desktop, mobile, upload } = host
+  const { room } = await expectJson(desktop('open', { name: 'Workshop', keepExisting: true }))
+  assert.ok(room.id)
+  assert.equal((await expectJson(mobile('state'))).room.id, room.id)
+  assert.equal((await expectJson(desktop('open', { name: 'Other', keepExisting: true }), 409)).error, 'room-already-open')
+  assert.equal((await expectJson(desktop('room-relay', { roomId: room.id, enabled: false }))).relay.state, 'idle')
+
+  const send = 'remote-inbox/send'
+  const note = { kind: 'note', text: 'Only in the paired computer inbox' }
+  assert.equal((await desktop(send, note, { cookie: '' })).status, 401)
+  assert.equal((await desktop(send, note, { 'x-dsh-nearby': '' })).status, 403)
+  const { item: privateNote } = await expectJson(desktop(send, note))
+  const { item: privateCard } = await expectJson(desktop(send, { kind: 'card', title: 'Private', body: 'Inbox prompt', tags: 'draft' }))
+  const { code } = await expectJson(desktop('export-plugins', { names: ['example-dsh-addon'] }))
+  const { item: privatePack } = await expectJson(desktop(send, { kind: 'pack', code }))
+  const { item: privateSkill } = await expectJson(desktop(send, { kind: 'skill', name: 'share-test-skill' }))
+  const { item: privatePlugin } = await expectJson(desktop(send, { kind: 'plugin', name: 'share-test-plugin' }))
+  const inbox = (await expectJson(mobile('state'))).inbox
+  const privateItems = [privateNote, privateCard, privatePack, privateSkill, privatePlugin]
+  assert.deepEqual(inbox.items.map(({ id }) => id).sort(), privateItems.map(({ id }) => id).sort())
+  assert.ok(inbox.items.every((item) => item.dir === 'to-inbox'))
+  const privateDetails = await expectJson(desktop('remote-inbox/item?id=' + privateCard.id))
+  assert.equal(privateDetails.item.card.body, 'Inbox prompt')
+  const packDetails = await expectJson(desktop('remote-inbox/item?id=' + privatePack.id))
+  assert.equal(packDetails.item.pack.code, code)
+  for (const { id } of [privateSkill, privatePlugin]) {
+    const archive = await desktop('remote-inbox/file?id=' + id)
+    assert.equal(archive.status, 200)
+    assert.equal(Buffer.from(await archive.arrayBuffer()).subarray(0, 4).toString('hex'), '504b0304')
+  }
+
+  const roomId = room.id
+  const body = 'This room can read the whole prompt. '.repeat(20).trim()
+  const { item: card } = await expectJson(desktop('share-card', { roomId, title: 'Workshop prompt', body }))
+  const details = 'item?' + new URLSearchParams({ id: card.id, roomId })
+  assert.equal((await desktop(details, undefined, { cookie: '' })).status, 401)
+  assert.equal((await expectJson(desktop(details))).item.card.body, body)
+  const bytes = Buffer.from('Workshop handout')
+  const { item: file } = await expectJson(upload('handout.txt', bytes, roomId))
+  const saved = await desktop('file?' + new URLSearchParams({ id: file.id, roomId }))
+  assert.deepEqual(Buffer.from(await saved.arrayBuffer()), bytes)
+  const guest = new URL(`/api/room/${room.code}/state`, room.joinUrl)
+  guest.hostname = '127.0.0.1'
+  guest.search = new URL(room.joinUrl).search
+  const visitorState = await expectJson(fetch(guest))
+  assert.equal(visitorState.room.maxFileBytes, 2 * 1024 ** 3)
+  assert.deepEqual(visitorState.items.map(({ id }) => id), [file.id, card.id])
+
+  await expectJson(desktop('close', { roomId }))
+  assert.equal((await expectJson(desktop('note', { roomId, text: 'Old draft' }), 409)).error, 'room-changed')
+  assert.equal((await expectJson(fetch(guest), 410)).error, 'closed')
+  const { room: reopened } = await expectJson(desktop('open', { name: 'New workshop', keepExisting: true }))
+  assert.notEqual(reopened.id, roomId)
+  assert.notEqual(reopened.joinUrl, room.joinUrl)
+  assert.equal((await expectJson(desktop('close', { roomId }), 409)).error, 'room-changed')
+  assert.equal((await expectJson(desktop('room-relay', { roomId, enabled: false }), 409)).error, 'room-changed')
+  assert.equal((await expectJson(desktop(details), 409)).error, 'room-changed')
+  assert.equal((await expectJson(upload('old.txt', bytes, roomId), 409)).error, 'room-changed')
+  assert.equal((await expectJson(fetch(guest), 410)).error, 'closed')
+  assert.equal((await expectJson(desktop('state'))).room.items.length, 0)
+  assert.equal((await expectJson(desktop('remote-inbox'))).itemCount, privateItems.length)
 })
 
 test('pinned shares reach one host, survive reload and stay out of guest rooms', async (t) => {
@@ -358,6 +489,19 @@ test('validates received archives and requires a trusted-browser installation de
 test('exports and previews plugin codes and refuses a stale installation plan', async (t) => {
   const host = await startHost(t, await fixtureDirectory(t))
   const { mobile, desktop, bundles } = host
+  bundles[0].meta = {
+    title: { en: 'Example Add-on', zh: '示例插件' },
+    description: { en: 'Example description', 'zh-CN': '简体中文简介' },
+  }
+  const chinese = (await expectJson(desktop('plugins?language=zh-CN'))).entries[0]
+  const english = (await expectJson(desktop('plugins?language=en-US'))).entries[0]
+  assert.equal(chinese.title, '示例插件')
+  assert.equal(chinese.description, '简体中文简介')
+  assert.equal(english.title, 'Example Add-on')
+  assert.equal(english.description, 'Example description')
+  assert.equal((await expectJson(mobile('plugins'))).entries[0].title, '示例插件')
+  bundles[0].meta.title = { en: '' }
+  assert.equal((await expectJson(desktop('plugins'))).entries[0].title, 'example-dsh-addon')
   const { hostId } = await expectJson(mobile('state'))
   const target = { hostId, scope: 'inbox' }
   const exported = await expectJson(mobile('pack-export', { hostId, names: ['example-dsh-addon'] }))

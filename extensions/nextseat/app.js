@@ -56,8 +56,14 @@ const catalogConfig = {
   packs: { path: 'plugins', list: 'pack-list', empty: '电脑上没有可组合分享的插件。' },
 }
 const catalogs = new Map()
+const drafts = new Map()
+const draftStores = new Map()
+const invalidRooms = new Set()
+const emptyCard = () => ({ title: '', body: '', tags: '' })
 let snapshot = null
+let snapshotDevice = ''
 let scope = 'inbox'
+let selectedRoom = null
 let busy = false
 let online = false
 let connectionText = '正在连接已配对的电脑…'
@@ -67,6 +73,7 @@ let roomQrKey = ''
 let loadedQr = false
 let feedKey = ''
 let feedSignal = ''
+let draftListSignal = ''
 let nearbySignal = ''
 let roomLinksSignal = ''
 let participantsSignal = ''
@@ -74,22 +81,180 @@ let installRead = null
 let installRequests = []
 let installsLoaded = false
 let installStatus = ''
-let installSignal = ''
+let composerDraft = null
+let shownAttachment = null
+let packDraft = null
+let previewHost = ''
 
 function selectedDevice() {
   return window.__DSH_EXTENSION__?.device?.deviceId || ''
 }
 
-function hostName(state = snapshot) {
-  return state?.defaultHostName || state?.hostName || selectedDevice() || '已配对的电脑'
+function hostName(state = snapshot, device = state ? snapshotDevice : selectedDevice()) {
+  return state?.defaultHostName || state?.hostName || device || '已配对的电脑'
 }
 
-function hostKey(state = snapshot) {
-  return state?.hostId || (state ? `legacy:${hostName(state)}` : '')
+function hostKey(state = snapshot, device = snapshotDevice) {
+  return state ? JSON.stringify([device, state.hostId || hostName(state, device)]) : ''
+}
+
+function draftDevice(state = snapshot, device = snapshotDevice) {
+  return device ? `device:${device}` : hostKey(state, device)
 }
 
 function roomKey(state = snapshot) {
-  return state?.room?.id || state?.room?.joinUrl || state?.room?.code || ''
+  const room = state?.room
+  if (!room) return ''
+  return room.id || JSON.stringify([room.code, room.expiresAt || room.joinUrl])
+}
+
+function roomIdentity() {
+  const room = snapshot?.room
+  return room && { device: draftDevice(), id: roomKey(), name: room.name || `邻座 ${room.code}`, stable: Boolean(room.id) }
+}
+
+function draftKey(device, room) {
+  return JSON.stringify([device, room?.id || ''])
+}
+
+function draftFor(room = scope === 'room' ? selectedRoom : null) {
+  const device = room?.device || draftDevice()
+  if (!device) return null
+  const key = draftKey(device, room)
+  if (!drafts.has(key)) drafts.set(key, newDraft(device, room))
+  return drafts.get(key)
+}
+
+function newDraft(device, room) {
+  return { device, room, text: '', attachment: null, card: emptyCard(), names: [], code: '', error: '' }
+}
+
+function cardAttachment(values) {
+  return { kind: 'card', label: values.title.trim(), values }
+}
+
+function storedText(value, maxLength) {
+  return typeof value === 'string' ? value.slice(0, maxLength) : ''
+}
+
+function readStoredCard(value) {
+  return {
+    title: storedText(value?.title, 120), body: storedText(value?.body, 20000), tags: storedText(value?.tags, 250),
+  }
+}
+
+function recordableDrafts(device) {
+  const records = []
+  for (const draft of drafts.values()) {
+    if (draft.device !== device || (draft.room && !draft.room.stable)) continue
+    const { room, text, card, attachment } = draft
+    const prompt = attachment?.kind === 'card' ? attachment.values : null
+    if (!text && !hasCardDraft(card) && !prompt) continue
+    records.push({
+      room: room && { id: room.id, name: room.name }, text,
+      card: hasCardDraft(card) ? card : null,
+      attachedCard: prompt === card ? true : prompt,
+    })
+  }
+  return JSON.stringify(records)
+}
+
+async function storageKey(deviceId) {
+  if (/^[A-Za-z0-9_.-]{1,100}$/.test(deviceId)) return `drafts.v1.device-${deviceId}`
+  const digest = await globalThis.crypto?.subtle?.digest('SHA-256', new TextEncoder().encode(deviceId))
+  if (!digest) return ''
+  return `drafts.v1.hash-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
+}
+
+async function restoreDrafts(deviceId) {
+  const storage = window.__dshExtension?.storage
+  if (!deviceId || typeof storage?.get !== 'function' || typeof storage?.set !== 'function') return
+  const device = `device:${deviceId}`
+  if (draftStores.has(device)) return draftStores.get(device).ready
+  const store = { storage, key: '', previous: '', dirty: false, write: null, failed: false }
+  draftStores.set(device, store)
+  store.ready = (async () => {
+    try {
+      const key = await storageKey(deviceId)
+      if (!key) return
+      const raw = await storage.get(key)
+      const records = raw == null ? [] : JSON.parse(raw)
+      if (!Array.isArray(records)) throw new Error('草稿格式无法读取。')
+      for (const record of records) {
+        if (!record || (record.room && (typeof record.room.id !== 'string' || !record.room.id || record.room.id.length > 128))) continue
+        const room = record.room ? { device, id: record.room.id, name: storedText(record.room.name, 120) || '原房间', stable: true } : null
+        const key = draftKey(device, room)
+        if (drafts.has(key)) continue
+        const draft = newDraft(device, room)
+        draft.text = storedText(record.text, 2000)
+        draft.card = readStoredCard(record.card)
+        const attached = record.attachedCard === true ? draft.card : readStoredCard(record.attachedCard)
+        if (attached.title.trim() && attached.body.trim()) draft.attachment = cardAttachment(attached)
+        if (hasDraftContent(draft)) drafts.set(key, draft)
+      }
+      store.previous = recordableDrafts(device)
+      store.key = key
+    } catch {
+      store.failed = true
+    }
+  })()
+  return store.ready
+}
+
+function renderDraftRetention() {
+  const store = draftStores.get(draftDevice())
+  let text = '草稿保留在当前页面。退出前请先处理需要保留的内容，退出后文件需重新选择。'
+  if (store?.failed) text = '手机上的草稿存储暂不可用。退出前请先处理需要保留的内容，退出后文件需重新选择。'
+  else if (store?.key && scope === 'room' && !selectedRoom?.stable) {
+    text = '旧版房间草稿保留在当前页面。退出前请先处理需要保留的内容，退出后文件需重新选择。'
+  } else if (store?.key) {
+    text = store.write ? '正在保存留言和提示词草稿。保存完成后可在重新选择这台电脑时继续编辑。'
+      : '留言和提示词草稿保存在本机。重新选择这台电脑时可以继续编辑，退出后文件需重新选择。'
+  }
+  const hint = byId('draft-retention')
+  if (hint.textContent !== text) hint.textContent = text
+}
+
+function persistDrafts(device) {
+  const store = draftStores.get(device)
+  if (!store?.key) return
+  store.dirty = true
+  if (store.write) return store.write
+  // Serialize writes for one paired device so older input or clears cannot win a race.
+  store.write = (async () => {
+    while (store.dirty) {
+      store.dirty = false
+      const next = recordableDrafts(device)
+      if (next === store.previous && !store.failed) continue
+      try {
+        await store.storage.set(store.key, next)
+        store.previous = next
+        store.failed = false
+      } catch {
+        if (!store.failed && device === draftDevice()) {
+          message('无法更新手机上保存的草稿。退出前请处理需要保留的内容。', true)
+        }
+        store.failed = true
+      }
+    }
+  })().finally(() => {
+    store.write = null
+    renderDraftRetention()
+  })
+  renderDraftRetention()
+  return store.write
+}
+
+function hasCardDraft(card) {
+  return Object.values(card).some(Boolean)
+}
+
+function hasDraftContent(draft) {
+  return Boolean(draft && (draft.text || draft.attachment || hasCardDraft(draft.card) || draft.names.length))
+}
+
+function currentRoom(room) {
+  return Boolean(room && room.device === draftDevice() && room.id === roomKey() && !invalidRooms.has(draftKey(room.device, room)))
 }
 
 function hasFeature(feature) {
@@ -127,11 +292,39 @@ async function request(path, data) {
   throw apiError(text, { code, disconnected, transient })
 }
 
-function message(text = '', error = false) {
-  const node = byId('message')
-  node.textContent = text
+function showMessage(node, text = '', error = false) {
+  if (node.textContent !== text) node.textContent = text
   node.hidden = !text
   node.dataset.error = String(error)
+}
+
+function message(text = '', error = false) {
+  const node = byId(byId('sheet').open ? 'sheet-status' : 'message')
+  showMessage(node, text, error)
+  if (error && node.id === 'sheet-status') node.scrollIntoView({ block: 'nearest' })
+}
+
+function openSheet(id, title) {
+  const sheet = byId('sheet')
+  for (const panel of sheet.querySelectorAll('[data-sheet-panel]')) panel.hidden = panel.id !== id
+  sheet.dataset.panel = id
+  byId('sheet-title').textContent = title
+  showMessage(byId('sheet-status'))
+  if (!sheet.open) sheet.showModal()
+  sheet.scrollTop = 0
+  byId('sheet-close').focus({ preventScroll: true })
+  updateControls()
+  if (catalogConfig[id]) void loadCatalog(id)
+}
+
+function isSheet(id) {
+  const sheet = byId('sheet')
+  return sheet.open && sheet.dataset.panel === id
+}
+
+function closeSheet() {
+  const sheet = byId('sheet')
+  if (sheet.open) sheet.close()
 }
 
 function element(tag, text, className) {
@@ -173,28 +366,28 @@ function query(path, fields) {
   return `${path}?${new URLSearchParams(fields)}`
 }
 
-function roomAvailable() {
-  return Boolean(snapshot?.room && (!snapshot.hostId || snapshot.room.id))
+function roomAvailable(room = roomIdentity()) {
+  return currentRoom(room) && Boolean(!snapshot.hostId || snapshot.room.id)
 }
 
-function destination(place = scope) {
-  if (!online || !place || (place === 'room' && !roomAvailable())) return null
+function destination(place = scope, room = selectedRoom) {
+  if (!snapshot || (place === 'room' && !roomAvailable(room))) return null
   const hostId = snapshot.hostId
   if (place === 'inbox' && !hostId) return null
   const target = hostId ? { hostId, scope: place } : null
   if (target && place === 'room') target.roomId = snapshot.room.id
-  const label = place === 'room' ? `房间「${snapshot.room.name || snapshot.room.code}」` : `「${hostName()}」的收件箱`
-  return Object.freeze({ target: target && Object.freeze(target), host: hostKey(), room: place === 'room' ? roomKey() : '', label })
+  const label = place === 'room' ? `房间「${room.name}」` : `「${hostName()}」的收件箱`
+  return Object.freeze({ target: target && Object.freeze(target), host: hostKey(), room: place === 'room' ? room : null, label })
 }
 
 function guardHost(host) {
+  if (host !== hostKey() || selectedDevice() !== snapshotDevice) throw apiError(errors['host-changed'], { code: 'host-changed' })
   if (!online) throw apiError(connectionText, { disconnected: true })
-  if (host !== hostKey()) throw apiError(errors['host-changed'], { code: 'host-changed' })
 }
 
 function guardDestination(chosen) {
   guardHost(chosen.host)
-  if (chosen.room && chosen.room !== roomKey()) throw apiError(errors['room-changed'], { code: 'room-changed' })
+  if (chosen.room && !roomAvailable(chosen.room)) throw apiError(errors['room-changed'], { code: 'room-changed' })
 }
 
 function confirmAction(text, label, danger = false) {
@@ -215,19 +408,32 @@ function updateControls() {
   const canAct = online && !busy
   const chosen = destination()
   const canManage = hasFeature('manage')
+  const draft = draftFor()
   const selectedPacks = Boolean(byId('pack-list').querySelector('input:checked'))
-  byId('destinations').disabled = !canAct || !snapshot?.hostId
-  byId('composer').disabled = !canAct || !chosen
-  byId('pack-controls').disabled = !canAct || (!chosen && !canManage)
-  byId('receive-pack-controls').disabled = !canAct || !canManage
+  byId('sheet-close').disabled = busy
+  byId('destination-switch').disabled = busy
+  byId('join-room').disabled = busy
+  byId('device-info').disabled = busy
+  byId('to-inbox').disabled = busy || !snapshot?.hostId
+  byId('to-room').disabled = busy || !roomAvailable()
+  byId('open-room-panel').disabled = !canAct
+  byId('move-to-inbox').disabled = busy || !snapshot?.hostId
+  byId('composer-fields').disabled = busy || !draft || (scope === 'inbox' && !chosen)
+  byId('attachment-button').disabled = !chosen
+  byId('draft-attachments').querySelectorAll('button').forEach((el) => { el.disabled = busy })
+  byId('send').disabled = !canAct || !chosen || !(draft?.text.trim() || draft?.attachment)
+  byId('pack-controls').disabled = busy || !packDraft
+  byId('receive-pack-controls').disabled = busy || !canManage
+  byId('receive-pack').querySelector('[type="submit"]').disabled = !canAct
   byId('room-controls').disabled = !canAct
-  byId('nearby-controls').disabled = !canAct
+  byId('invite-room').disabled = !canAct
+  byId('room-settings').disabled = !canAct
+  byId('match').querySelector('[type="submit"]').disabled = busy
   byId('refresh').disabled = busy || Boolean(stateRead)
-  byId('upload').disabled = typeof window.__dshExtension?.pickFiles !== 'function'
+  byId('upload').disabled = busy || !chosen || typeof window.__dshExtension?.pickFiles !== 'function'
   byId('share-pack').disabled = !chosen || !selectedPacks
-  byId('export-pack').disabled = !canManage || !selectedPacks
+  byId('export-pack').disabled = !canAct || !canManage || !selectedPacks
   byId('items').querySelectorAll('button, select').forEach((el) => { el.disabled = !canAct })
-  byId('install-requests').querySelectorAll('button').forEach((el) => { el.disabled = !canAct })
 }
 
 function relayActive(state) {
@@ -288,7 +494,7 @@ function renderParticipants(room) {
 }
 
 function renderRoom() {
-  const room = snapshot?.room
+  const room = roomAvailable() ? snapshot.room : null
   const detailed = hasFeature('roomDetails')
   byId('room-loading').hidden = online
   byId('room-loading').textContent = snapshot ? '连接恢复后可管理房间。' : connectionText
@@ -299,6 +505,7 @@ function renderRoom() {
   byId('room').hidden = !online || !room
   const qrKey = room ? JSON.stringify([hostKey(), roomKey(), room.joinUrl]) : ''
   if (roomQrKey !== qrKey) {
+    byId('room-settings-group').open = false
     roomQrKey = qrKey
     loadedQr = false
     byId('qr').hidden = true
@@ -337,96 +544,207 @@ function renderRoom() {
 }
 
 function largeFileInstructions(chosen, action = '上传') {
-  const inbox = !chosen || chosen.target?.scope === 'inbox'
+  const inbox = chosen?.target?.scope === 'inbox' || (!chosen && scope === 'inbox')
   if (!hasFeature('manage')) {
-    if (!inbox && action === '上传') return '可在房间访客页上传，文件会发给房主。'
-    if (!inbox) return '请在同一台电脑的「邻座 → 房间里的东西」保存文件。'
-    if (action === '下载') return '请在同一台电脑的「邻座 → 远程收件箱 → 查看收件」下载。'
-    return '升级电脑上的邻座后，可在「远程收件箱」上传大文件。'
+    if (inbox) return '升级电脑上的邻座后，可在电脑收件箱收发更大的文件。'
+    if (action === '下载') return '在同一台电脑的邻座中找到这条文件记录并保存。'
+    return '可在房间访客页上传，文件会发给房主。'
   }
-  const entry = '在 App 打开「电脑插件 → 邻座」（需要配对设备的管理权限），也可直接打开同一台电脑上的邻座。'
-  if (inbox) {
-    const control = action === '下载' ? '查看收件' : '发文件到收件箱'
-    return `${entry}选择「远程收件箱 → ${control}」。收件箱单个文件最多 2 GiB。`
+  const entry = '打开同一台电脑的邻座，也可在 App 里打开「电脑插件 → 邻座」（需配对设备有管理权限）。'
+  const place = inbox ? '电脑收件箱' : snapshot?.room?.name || '当前房间'
+  if (action === '下载') return `${entry}在「${place}」找到这条记录，点「保存文件」。`
+  const sendLabel = inbox ? '发到收件箱' : '发到房间'
+  const steps = `选择「${place}」，点「添加附件 → 文件」，选好后点「${sendLabel}」。`
+  const limit = inbox ? '收件箱单个文件最多 2 GiB。' : snapshot?.room?.relay?.state === 'up'
+    ? '启用远程访客链接时，房间单个文件最多 95 MiB。电脑收件箱单个文件最多 2 GiB。' : ''
+  return `${entry}${steps}${limit}`
+}
+
+function selectDestination(place, room = null) {
+  if (busy) return
+  scope = place
+  selectedRoom = room
+  closeSheet()
+  message()
+  renderState()
+  if (place === 'inbox') void refreshInstallRequests()
+}
+
+function renderDestinations() {
+  const room = roomIdentity()
+  const active = roomAvailable(room)
+  const inbox = scope === 'inbox'
+  const selected = selectedRoom
+  const audience = inbox ? '房间访客看不到' : '房间访客可见'
+  document.documentElement.dataset.destination = scope
+  document.documentElement.dataset.connection = online ? 'online' : 'offline'
+  byId('destination-name').textContent = inbox ? '电脑收件箱' : selected?.name || '当前房间'
+  byId('audience').textContent = audience
+  byId('audience').hidden = !inbox && !roomAvailable(selected)
+  byId('composer-target').textContent = byId('audience').hidden ? '' : audience
+  byId('send').textContent = inbox ? '发到收件箱' : '发到房间'
+  byId('room-context').hidden = inbox || !roomAvailable(selected)
+  byId('room-context').textContent = active ? `房间码 ${snapshot.room.code} · ${snapshot.room.onlineCount ?? 0} 人在线` : ''
+  byId('invite-room').hidden = byId('room-context').hidden || !guestUrl(snapshot?.room?.joinUrl)
+  byId('room-settings').hidden = byId('room-context').hidden
+  const pending = installRequests.filter(({ status }) => status === 'pending').length
+  byId('install-inbox').hidden = !hasFeature('manage') || (inbox ? pending === 0 : !installRequests.length)
+  byId('install-inbox').textContent = pending ? `安装请求（${pending} 条待确认）` : '查看安装请求'
+  byId('to-inbox').setAttribute('aria-pressed', String(inbox))
+  byId('inbox-option-hint').textContent = snapshot && !snapshot.hostId ? '升级电脑上的邻座后可用' : '房间访客看不到'
+  byId('to-room').setAttribute('aria-pressed', String(!inbox && roomAvailable(selected)))
+  byId('room-option-name').textContent = active ? room.name : '当前房间'
+  byId('room-option-hint').textContent = active ? '房间访客可见' : snapshot ? '这台电脑没有开放的房间' : '正在读取房间…'
+  byId('open-room-panel').hidden = !online || active
+  const unsent = [...drafts.values()].filter((draft) => draft.room && draft.device === draftDevice() && !currentRoom(draft.room) && hasDraftContent(draft))
+  const signal = JSON.stringify(unsent.map(({ room: old }) => [old.id, old.name]))
+  if (signal === draftListSignal) return
+  draftListSignal = signal
+  byId('room-drafts').replaceChildren(...unsent.map(({ room: old }) => {
+    const action = button('', () => selectDestination('room', old))
+    action.className = 'choice'
+    action.append(element('strong', old.name), element('small', '内容未发送 · 查看草稿'))
+    return action
+  }))
+}
+
+function resizeComposer() {
+  const textarea = byId('compose-text')
+  textarea.style.height = 'auto'
+  textarea.style.height = `${textarea.scrollHeight}px`
+}
+
+function renderComposer() {
+  const draft = draftFor()
+  const textarea = byId('compose-text')
+  const switched = composerDraft !== draft
+  if (switched || textarea.value !== (draft?.text || '')) {
+    composerDraft = draft
+    textarea.value = draft?.text || ''
+    resizeComposer()
   }
-  if (action === '下载') {
-    return `${entry}在「房间里的东西」找到对应文件，选择保存或下载包。`
+  const roomInvalid = scope === 'room' && !roomAvailable(selectedRoom)
+  byId('unsent-room').hidden = !roomInvalid
+  const unsent = hasDraftContent(draft)
+  byId('unsent-title').textContent = unsent ? '内容未发送' : '此房间已关闭'
+  byId('unsent-detail').textContent = unsent ? '房间已关闭或更换，原房间草稿已保留。' : '可切回电脑收件箱，或选择当前房间。'
+  byId('move-to-inbox').textContent = unsent ? '改发收件箱' : '去收件箱'
+  byId('move-to-inbox').hidden = !snapshot?.hostId
+  showMessage(byId('compose-error'), draft?.error || '', true)
+  const attachment = draft?.attachment || null
+  if (!switched && shownAttachment === attachment) return
+  shownAttachment = attachment
+  const list = byId('draft-attachments')
+  list.hidden = !attachment
+  const labels = attachment?.kind === 'file' ? attachment.files.map(({ name, size }) => `${name} · ${bytesText(size)}`) : attachment ? [attachment.label] : []
+  list.replaceChildren(...labels.map((label, index) => {
+    const row = element('li')
+    const remove = button('移除', () => {
+      if (busy || draft.attachment !== attachment) return
+      if (attachment.kind === 'file' && attachment.files.length > 1) {
+        draft.attachment = { ...attachment, files: attachment.files.filter((_, at) => at !== index) }
+      } else {
+        draft.attachment = null
+        if (attachment.kind === 'card' && draft.card === attachment.values) draft.card = emptyCard()
+      }
+      void persistDrafts(draft.device)
+      draft.error = ''
+      renderComposer()
+      updateControls()
+    })
+    remove.setAttribute('aria-label', `移除 ${label}`)
+    row.append(element('span', label), remove)
+    return row
+  }))
+}
+
+function moveDraftToInbox() {
+  if (busy || !snapshot?.hostId || scope !== 'room' || roomAvailable(selectedRoom)) return
+  const draft = draftFor()
+  const inbox = draftFor(null)
+  if (hasDraftContent(draft)) {
+    const text = [inbox.text, draft.text].filter(Boolean).join('\n\n')
+    if (text.length > 2000 || (inbox.attachment && draft.attachment) ||
+      (hasCardDraft(inbox.card) && hasCardDraft(draft.card)) || (inbox.names.length && draft.names.length)) {
+      draft.error = '收件箱已有草稿，两份内容暂时无法合并。可先处理收件箱草稿，再回来移动。'
+      renderComposer()
+      return
+    }
+    inbox.text = text
+    inbox.attachment ||= draft.attachment
+    if (hasCardDraft(draft.card)) inbox.card = draft.card
+    if (draft.names.length) inbox.names = draft.names
+    inbox.error = ''
+    drafts.delete(draftKey(draft.device, draft.room))
+    void persistDrafts(inbox.device)
   }
-  const relayLimit = snapshot.room?.relay?.state === 'up'
-    ? '远程访客链接启用时，房间单个文件最多 95 MiB。更大的文件可发到「远程收件箱」，单个文件最多 2 GiB。' : ''
-  return `${entry}选择「放到房间里 → 选文件放进去」。${relayLimit}`
+  selectDestination('inbox')
 }
 
 function renderState() {
-  const room = snapshot?.room
-  const directed = Boolean(snapshot?.hostId)
-  const legacy = Boolean(snapshot && !directed)
-  const canManage = hasFeature('manage')
-  byId('host-name').textContent = hostName()
-  const identity = snapshot?.defaultHostName || snapshot?.hostName ? ' · 主机名' : selectedDevice() ? ' · 设备 ID' : ''
-  byId('device-label').textContent = `App 所选电脑${identity}`
-  if (byId('status').textContent !== connectionText) byId('status').textContent = connectionText
-  byId('upgrade').hidden = !legacy
-  byId('inbox-option').hidden = legacy
-  byId('to-inbox').checked = scope === 'inbox'
-  byId('to-room').checked = scope === 'room'
-  byId('to-room').disabled = !roomAvailable()
-  byId('room-option-name').textContent = room ? `房间「${room.name || room.code}」` : '当前房间'
-  byId('room-option-hint').textContent = room ? `房间访客可见 · 房间码 ${room.code}` : '开房后可选，房间访客可见'
-  byId('upload-limit').textContent = typeof window.__dshExtension?.pickFiles === 'function'
-    ? (legacy ? '每个文件最多 1 MiB' : 'App 会跳过超过 8 MiB 的文件。')
-    : '当前 App 版本不支持选取文件。'
-  byId('skills').hidden = !directed
-  byId('packs').hidden = !directed
-  byId('export-pack').hidden = !canManage
-  byId('pack-output').hidden = !canManage || !byId('exported-pack').value
-  byId('receive-pack-panel').hidden = !canManage
-  byId('paste-pack').hidden = !navigator.clipboard?.readText
-  byId('install-panel').hidden = !canManage
   const chosen = destination()
-  byId('large-file-help').hidden = !chosen && !canManage
+  const directed = Boolean(snapshot?.hostId)
+  byId('host-name').textContent = hostName()
+  byId('device-info').setAttribute('aria-label', `查看所选电脑 ${hostName()}`)
+  byId('device-label').textContent = `App 所选电脑 · ${hostName()}`
+  renderDraftRetention()
+  byId('status').hidden = online
+  if (byId('status').textContent !== connectionText) byId('status').textContent = connectionText
+  byId('upgrade').hidden = !snapshot || directed
+  byId('upload-unavailable').hidden = typeof window.__dshExtension?.pickFiles === 'function'
+  byId('upload-limit').textContent = `每个文件最多 ${directed ? 8 : 1} MiB`
+  byId('select-skill').hidden = !directed
+  byId('select-pack').hidden = !directed
+  byId('paste-code').hidden = !hasFeature('manage')
+  byId('export-pack').hidden = !hasFeature('manage')
+  byId('pack-output').hidden = !hasFeature('manage') || !byId('exported-pack').value
+  byId('paste-pack').hidden = !navigator.clipboard?.readText
   byId('large-file-instructions').textContent = largeFileInstructions(chosen)
-  byId('audience').textContent = online && !chosen
-    ? (legacy ? '请先在访客房间管理中开房。' : '请选择接收位置后再发送。') : ''
+  renderDestinations()
   renderRoom()
   renderFeed(chosen)
-  renderInstallRequests()
+  renderComposer()
   updateControls()
-  if (online) {
-    for (const id of Object.keys(catalogConfig)) {
-      if (byId(id).open && !byId(id).hidden) void loadCatalog(id)
-    }
-  }
 }
 
-function applyState(current) {
-  const differentHost = snapshot && hostKey(snapshot) !== hostKey(current)
+function applyState(current, device) {
+  const differentHost = snapshot && hostKey() !== hostKey(current, device)
+  const differentDevice = snapshot && draftDevice() !== draftDevice(current, device)
   const hostField = byId('open-host-name')
   const useDefault = !snapshot || differentHost || hostField.value === hostField.defaultValue
-  const defaultName = hostName(current).slice(0, 40)
+  const defaultName = hostName(current, device).slice(0, 40)
   if (hostField.defaultValue !== defaultName) hostField.defaultValue = defaultName
   if (useDefault && hostField.value !== defaultName) hostField.value = defaultName
   if (differentHost) {
-    scope = ''
     byId('open').reset()
     for (const id of Object.keys(catalogConfig)) clearCatalog(id)
     byId('match-result').replaceChildren()
     byId('nearby').replaceChildren()
     nearbySignal = ''
-  } else if (snapshot && current.hostId && scope === 'room' && roomKey() !== roomKey(current)) {
-    scope = ''
+    if (!isSheet('device-panel')) closeSheet()
+  }
+  if (differentDevice) {
+    scope = 'inbox'
+    selectedRoom = null
   }
   if (differentHost || current.features?.manage !== snapshot?.features?.manage) {
     byId('exported-pack').value = ''
-    byId('received-code').value = ''
     byId('received-pack-preview').replaceChildren()
+    previewHost = ''
     installRead = null
     installRequests = []
     installsLoaded = false
     installStatus = ''
   }
-  if (!current.hostId) scope = current.room ? 'room' : 'inbox'
+  const roomChanged = roomKey() && roomKey() !== roomKey(current)
+  const editingSelectedRoom = scope === 'room' && selectedRoom?.id === roomKey() &&
+    ['attachments', 'card-panel', 'skills', 'plugins', 'packs'].some(isSheet)
+  if (roomChanged && (isSheet('room-panel') || editingSelectedRoom)) {
+    closeSheet()
+    if (!editingSelectedRoom) message('原房间已关闭或更换。')
+  }
   snapshot = current
+  snapshotDevice = device
   online = true
   connectionText = '已连接'
   renderState()
@@ -443,14 +761,22 @@ function disconnect(text) {
 
 function refresh(manual = false) {
   if (stateRead) return stateRead
-  stateRead = request('state').then((current) => {
-    if (manual) catalogs.clear()
-    applyState(current)
+  const device = selectedDevice()
+  const restored = restoreDrafts(device)
+  stateRead = request('state').then(async (current) => {
+    await restored
+    if (device !== selectedDevice()) {
+      disconnect(errors['host-changed'])
+      return
+    }
+    if (manual) for (const id of Object.keys(catalogConfig)) clearCatalog(id)
+    applyState(current, device)
   }, (error) => disconnect(error.message)).finally(() => {
     stateRead = null
     updateControls()
-    if (online && byId('nearby-panel').open) void refreshNearby()
-    if (manual || !installsLoaded || byId('install-panel').open || installRequests.some((item) => ['pending', 'running'].includes(item.status))) {
+    if (online && isSheet('nearby-panel')) void refreshNearby()
+    for (const id of Object.keys(catalogConfig)) if (online && isSheet(id)) void loadCatalog(id)
+    if (manual || !installsLoaded || scope === 'inbox' || installRequests.some((item) => ['pending', 'running'].includes(item.status))) {
       void refreshInstallRequests()
     }
   })
@@ -463,10 +789,12 @@ async function refreshAfterChange() {
   await refresh()
 }
 
-async function perform(run, writes = false) {
-  if (busy || !online) return
+async function perform(run, writes = false, options = {}) {
+  if (busy || (!online && !options.local)) return
   busy = true
   message()
+  if (options.draft) options.draft.error = ''
+  renderComposer()
   updateControls()
   try {
     const changed = await run()
@@ -476,22 +804,20 @@ async function perform(run, writes = false) {
     if (error.code === 'plugin-not-found') clearCatalog('plugins')
     if (error.code === 'plugin-list-changed') clearCatalog('packs')
     if (error.disconnected) disconnect(error.message)
-    if (invalidTargets.has(error.code)) {
-      if (snapshot?.hostId && (scope === 'room' || ['host-changed', 'bad-target'].includes(error.code))) scope = ''
-      renderState()
+    if (options.room && ['room-changed', 'no-room'].includes(error.code)) {
+      invalidRooms.add(draftKey(options.room.device, options.room))
     }
     const detail = writes && error.transient ? '请刷新确认是否已完成，再决定是否重试。' : ''
-    message(error.message + detail, true)
+    const text = error.message + detail
+    if (options.draft) options.draft.error = text
+    else message(text, true)
+    renderState()
     if (writes || invalidTargets.has(error.code)) await refreshAfterChange()
   } finally {
     busy = false
+    renderComposer()
     updateControls()
   }
-}
-
-function withDestination(run) {
-  const chosen = destination()
-  if (chosen) void perform(() => run(chosen), true)
 }
 
 async function legacyTargetGuard(chosen) {
@@ -508,7 +834,6 @@ async function send(chosen, kind, values) {
     const path = { note: 'note', card: 'share-card', plugin: 'share-local-plugin' }[kind]
     await request(path, values)
   }
-  message(`已发送到${chosen.label}。`)
 }
 
 function bytesText(size) {
@@ -621,9 +946,9 @@ function requestInstallation(chosen, kind, source) {
     const { request: entry } = await request('install-request', { target: chosen.target, kind, ...source })
     guardHost(chosen.host)
     rememberInstallRequest(entry)
-    byId('install-panel').open = true
-    message(entry.status === 'running' ? '电脑正在处理这条安装申请。' : '待确认。请打开「电脑插件 → 邻座 → 安装请求」。')
-  }, true)
+    if (isSheet('receive-pack-panel')) closeSheet()
+    message(entry.status === 'running' ? '电脑正在处理这条安装申请。' : '安装申请已提交，请在同一台电脑的「邻座 → 电脑收件箱」确认。')
+  }, true, { room: chosen.room })
 }
 
 function renderZipInstallation(item, chosen) {
@@ -651,24 +976,27 @@ function renderZipInstallation(item, chosen) {
 }
 
 function renderItem(item, chosen) {
-  const row = element('li')
+  const row = element('li', undefined, 'entry')
   row.dataset.itemId = item.id
+  row.dataset.kind = item.kind
   const title = item.title || item.name || kinds[item.kind] || '分享'
-  row.append(element('strong', title), element('p', itemMeta(item)))
+  if (item.kind !== 'note') row.append(element('strong', title))
+  row.append(element('p', itemMeta(item), 'entry-meta'))
   const preview = item.text || item.preview
-  if (preview) row.append(element('p', preview))
+  if (preview) row.append(element('p', preview, 'item-text'))
   const pathFields = { id: item.id, ...chosen.target }
   const canManage = hasFeature('manage') && chosen.target
   const binary = ['file', 'skill', 'plugin'].includes(item.kind)
   const actions = element('div', undefined, 'item-actions')
   const detail = element('div', undefined, 'item-detail')
-  if (chosen.target && ['card', 'pack', 'note'].includes(item.kind)) {
+  if (chosen.target && (['card', 'pack'].includes(item.kind) || (item.kind === 'note' && item.truncated))) {
     const fullDetail = element('div')
     fullDetail.hidden = true
-    const view = button('查看', () => {
+    const label = item.kind === 'note' ? '查看全文' : '查看'
+    const view = button(label, () => {
       if (fullDetail.childElementCount) {
         fullDetail.hidden = !fullDetail.hidden
-        view.textContent = fullDetail.hidden ? '查看' : '收起'
+        view.textContent = fullDetail.hidden ? label : '收起'
         view.setAttribute('aria-expanded', String(!fullDetail.hidden))
         return
       }
@@ -680,7 +1008,7 @@ function renderItem(item, chosen) {
         fullDetail.hidden = false
         view.textContent = '收起'
         view.setAttribute('aria-expanded', 'true')
-      })
+      }, false, { room: chosen.room })
     })
     view.setAttribute('aria-expanded', 'false')
     actions.append(view)
@@ -699,7 +1027,7 @@ function renderItem(item, chosen) {
         guardDestination(chosen)
         const { saved } = await window.__dshExtension.saveFile({ name, base64, mimeType: 'application/octet-stream' })
         if (saved) message('文件已保存。')
-      })))
+      }, false, { room: chosen.room })))
     }
   }
   if (canManage && item.kind === 'card') {
@@ -707,11 +1035,11 @@ function renderItem(item, chosen) {
       guardDestination(chosen)
       const { duplicate } = await request('item-action', { target: chosen.target, id: item.id, action: 'import' })
       message(duplicate ? '提示词已在这台电脑的提示词库中。' : '已导入这台电脑的提示词库。')
-    }, true)))
+    }, true, { room: chosen.room })))
   }
   if (canManage && item.kind === 'pack') {
     const packPreview = element('div')
-    const previewButton = button('预览安装', () => void perform(() => showPackPreview(chosen, { id: item.id }, packPreview)))
+    const previewButton = button('预览安装', () => void perform(() => showPackPreview(chosen, { id: item.id }, packPreview), false, { room: chosen.room }))
     actions.append(previewButton)
     detail.append(packPreview)
   }
@@ -735,35 +1063,63 @@ function renderItem(item, chosen) {
 }
 
 function renderFeed(chosen) {
-  byId('feed').hidden = !chosen
-  if (!chosen) return
-  const inbox = chosen.target?.scope === 'inbox'
-  const source = inbox ? snapshot.inbox : snapshot.room
+  const inbox = chosen?.target?.scope === 'inbox'
+  const source = chosen && (inbox ? snapshot.inbox : snapshot.room)
   const items = source?.items || []
-  const count = source?.itemCount ?? items.length
-  byId('feed-title').textContent = inbox ? `电脑收件箱（${count}）` : `房间内容（${count}）`
-  const key = JSON.stringify([chosen.host, chosen.room, hasFeature('manage'), typeof window.__dshExtension?.saveFile === 'function'])
-  const ids = new Set(items.map((item) => item.id))
-  const signal = JSON.stringify([key, [...ids]])
+  const installs = inbox && hasFeature('manage') ? installRequests : []
+  const entries = [
+    ...[...items].reverse().map((item) => ({ id: `item:${item.id}`, at: item.at, item })),
+    ...[...installs].reverse().map((install) => ({ id: `install:${install.id}`, at: install.createdAt, install })),
+  ]
+  entries.sort((a, b) => Number(a.at || 0) - Number(b.at || 0))
+  const key = JSON.stringify([chosen?.host, chosen?.room?.id, hasFeature('manage'), typeof window.__dshExtension?.saveFile === 'function'])
+  const signal = JSON.stringify([key, items.map(({ id }) => id), installs])
+  let empty = '电脑收件箱没有分享记录。'
+  if (!snapshot) empty = online ? '正在读取分享记录…' : '连接电脑后可查看分享记录。'
+  else if (scope === 'room') empty = chosen ? '房间里还没有分享内容。' : '此房间已关闭。'
+  else if (!chosen) empty = '更新电脑上的邻座后即可查看收件箱。'
+  byId('feed-empty').textContent = empty
+  byId('feed-empty').hidden = entries.length > 0
+  byId('install-load-status').textContent = inbox && online ? installStatus : ''
   if (signal === feedSignal) return
   const list = byId('items')
-  if (key !== feedKey) list.replaceChildren()
+  const scroll = document.scrollingElement
+  const changedDestination = key !== feedKey
+  const followsLatest = scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48
+  const lastId = list.lastElementChild?.dataset.entryId
+  if (changedDestination) list.replaceChildren()
   feedKey = key
   feedSignal = signal
-  if (!items.length) {
-    list.replaceChildren(element('li', inbox ? '收件箱暂无内容。' : '房间暂无内容。'))
-    return
-  }
+  const ids = new Set(entries.map(({ id }) => id))
   const rows = new Map()
   for (const row of [...list.children]) {
-    if (ids.has(row.dataset.itemId)) rows.set(row.dataset.itemId, row)
+    if (ids.has(row.dataset.entryId)) rows.set(row.dataset.entryId, row)
     else row.remove()
   }
   let next = list.firstElementChild
-  for (const item of items) {
-    const row = rows.get(item.id) || renderItem(item, chosen)
+  for (const { id, item, install } of entries) {
+    let row = rows.get(id)
+    const state = install && JSON.stringify(install)
+    if (!row || (install && row.dataset.entryState !== state)) {
+      const replacement = install ? renderInstallRequest(install) : renderItem(item, chosen)
+      replacement.dataset.entryId = id
+      if (install) replacement.dataset.entryState = state
+      if (row) {
+        const detailsOpen = row.querySelector('details')?.open
+        const details = replacement.querySelector('details')
+        if (details) details.open = Boolean(detailsOpen)
+        row.replaceWith(replacement)
+        if (next === row) next = replacement
+      }
+      row = replacement
+    }
     if (row !== next) list.insertBefore(row, next)
     next = row.nextElementSibling
+  }
+  if (scroll && entries.length && (changedDestination || (followsLatest && lastId !== entries.at(-1).id))) {
+    requestAnimationFrame(() => {
+      if (feedKey === key && !document.activeElement?.matches('input, textarea, select')) scroll.scrollTop = scroll.scrollHeight
+    })
   }
 }
 
@@ -775,10 +1131,12 @@ function rememberInstallRequest(entry) {
 }
 
 function renderInstallRequest(entry) {
-  const row = element('li')
+  const row = element('li', undefined, 'entry')
+  row.dataset.installId = entry.id
+  row.dataset.installStatus = entry.status
   const title = entry.title || kinds[entry.kind] || '安装申请'
   const when = entry.createdAt ? new Date(entry.createdAt).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
-  row.append(element('strong', title), element('p', [installStatuses[entry.status] || '状态待更新', when].filter(Boolean).join(' · ')))
+  row.append(element('strong', title), element('p', ['安装请求', installStatuses[entry.status] || '状态待更新', when].filter(Boolean).join(' · '), 'entry-meta'))
   if (entry.details) {
     const info = [entry.details.version, bytesText(entry.details.size)].filter(Boolean).join(' · ')
     if (info) row.append(element('p', info))
@@ -800,6 +1158,7 @@ function renderInstallRequest(entry) {
     if (restart || application === 'restart-required') row.append(element('p', '重启这台电脑上的 DSH 后生效。'))
   }
   if (entry.status === 'pending') {
+    row.append(element('p', '在同一台电脑的「邻座 → 电脑收件箱」确认，也可从 App 的「电脑插件」打开这台电脑的邻座。待确认的申请保留 30 分钟。'))
     const host = hostKey()
     const hostId = snapshot.hostId
     row.append(button('取消申请', () => void perform(async () => {
@@ -818,24 +1177,14 @@ function renderInstallRequest(entry) {
 }
 
 function renderInstallRequests() {
-  if (!hasFeature('manage')) return
-  const pending = installRequests.filter(({ status }) => status === 'pending').length
-  const heading = pending ? `安装请求 · ${pending} 条待确认` : '安装请求'
-  if (byId('install-summary').textContent !== heading) byId('install-summary').textContent = heading
-  const status = online ? installStatus : '电脑连接已断开，恢复后会更新状态。'
-  if (byId('install-load-status').textContent !== status) byId('install-load-status').textContent = status
-  const signal = JSON.stringify([hostKey(), installRequests, installsLoaded])
-  if (signal === installSignal) return
-  const list = byId('install-requests')
-  installSignal = signal
-  if (installRequests.length) list.replaceChildren(...installRequests.map(renderInstallRequest))
-  else if (installsLoaded) list.replaceChildren(element('li', '暂无安装请求。', 'empty'))
-  else list.replaceChildren()
+  renderDestinations()
+  renderFeed(destination())
   updateControls()
 }
 
 async function refreshInstallRequests() {
   if (!online || !hasFeature('manage') || installRead) return
+  const host = hostKey()
   const hostId = snapshot.hostId
   const reading = request(query('install-requests', { hostId }))
   installRead = reading
@@ -845,12 +1194,12 @@ async function refreshInstallRequests() {
   }
   try {
     const { requests } = await reading
-    if (installRead !== reading || snapshot.hostId !== hostId || !online) return
+    if (installRead !== reading || host !== hostKey() || selectedDevice() !== snapshotDevice || !online) return
     installRequests = requests
     installsLoaded = true
     installStatus = ''
   } catch (error) {
-    if (installRead !== reading || snapshot.hostId !== hostId || !online) return
+    if (installRead !== reading || host !== hostKey() || selectedDevice() !== snapshotDevice || !online) return
     installStatus = installsLoaded ? `${error.message} 当前显示上次获取的状态。` : error.message
   } finally {
     if (installRead === reading) {
@@ -884,32 +1233,38 @@ function catalogRow(id, entry, selectedNames) {
   if (meta.some(Boolean)) row.append(element('p', meta.filter(Boolean).join(' · ')))
   if (description && description !== title) row.append(element('p', description))
   if (id !== 'packs') {
-    row.append(button('分享', () => withDestination(async (chosen) => {
-      if (id === 'plugins' && !(await confirmAction(`把「${name}」打包发送到${chosen.label}？`, '分享'))) return false
+    row.append(button('加入待发送内容', () => {
+      const draft = draftFor()
+      if (!draft || busy || !destination()) return
       const kind = id === 'skills' ? 'skill' : 'plugin'
-      return send(chosen, kind, { name: id === 'skills' ? entry.id : name })
-    })))
+      void stageAttachment(draft, { kind, label: name, values: { name: id === 'skills' ? entry.id : name } })
+    }))
   }
   return row
 }
 
 async function loadCatalog(id) {
-  if (!online || catalogs.has(id)) return
+  if (catalogs.has(id)) return
+  const list = byId(catalogConfig[id].list)
+  if (!online) {
+    list.replaceChildren(element('li', '连接电脑后可读取列表。'))
+    return
+  }
+  const host = hostKey()
   const marker = {}
   catalogs.set(id, marker)
   const config = catalogConfig[id]
-  const list = byId(config.list)
   if (!list.childElementCount) list.replaceChildren(element('li', '正在读取所选电脑上的内容…'))
   updateControls()
   try {
     const data = await request(config.path)
-    if (catalogs.get(id) !== marker) return
-    const selectedNames = new Set([...list.querySelectorAll('input[name="names"]:checked')].map((input) => input.value))
+    if (catalogs.get(id) !== marker || host !== hostKey() || selectedDevice() !== snapshotDevice) return
+    const selectedNames = new Set(packDraft?.names)
     const entries = data.skills || data.entries || []
     if (entries.length) list.replaceChildren(...entries.map((entry) => catalogRow(id, entry, selectedNames)))
     else list.replaceChildren(element('li', data.available === false ? errors['plugin-manager-unavailable'] : config.empty))
   } catch (error) {
-    if (catalogs.get(id) !== marker) return
+    if (catalogs.get(id) !== marker || host !== hostKey() || selectedDevice() !== snapshotDevice) return
     const row = element('li', error.message)
     row.append(button('重试', () => {
       clearCatalog(id)
@@ -932,11 +1287,13 @@ function uploadProgress(text, size, received) {
   else progress.value = received
 }
 
-async function uploadRetry(path, data) {
+async function uploadRetry(path, data, chosen) {
+  guardDestination(chosen)
   try {
     return await request(path, data)
   } catch (error) {
     if (!error.transient) throw error
+    guardDestination(chosen)
     return request(path, data)
   }
 }
@@ -963,43 +1320,96 @@ async function uploadFile(chosen, file, label) {
     const partChars = partBytes / 3 * 4
     for (let offset = 0; offset < size; offset += partBytes) {
       const start = offset / 3 * 4
-      const { received } = await uploadRetry('upload-part', { uploadId, offset, base64: base64.slice(start, start + partChars) })
+      const { received } = await uploadRetry('upload-part', { uploadId, offset, base64: base64.slice(start, start + partChars) }, chosen)
       if (received !== Math.min(size, offset + partBytes)) throw apiError(errors['upload-offset'], { code: 'upload-offset' })
       uploadProgress(label, size, received)
     }
     uploadProgress(`正在保存 ${label}`, size)
     finishStarted = true
-    await uploadRetry('upload-finish', { uploadId })
+    await uploadRetry('upload-finish', { uploadId }, chosen)
   } catch (error) {
-    if (uploadId && (!finishStarted || !error.transient)) await request('upload-cancel', { uploadId }).catch(() => {})
+    if (uploadId && chosen.host === hostKey() && selectedDevice() === snapshotDevice && (!finishStarted || !error.transient)) {
+      await request('upload-cancel', { uploadId }).catch(() => {})
+    }
     throw error
   }
 }
 
-async function upload(chosen) {
+async function stageAttachment(draft, attachment) {
+  const previous = draft.attachment
+  if (previous?.kind === 'file' && attachment.kind === 'file') {
+    attachment.files = [...previous.files, ...attachment.files]
+  } else if (previous && previous.kind !== attachment.kind) {
+    if (!(await confirmAction('替换当前待发送的附件？', '替换'))) return false
+  }
+  draft.attachment = attachment
+  draft.error = ''
+  void persistDrafts(draft.device)
+  if (draft === draftFor()) {
+    closeSheet()
+    renderComposer()
+    updateControls()
+  } else message('附件已保留在原发送位置的草稿。')
+  return true
+}
+
+async function pickAttachments(chosen, draft) {
   const files = await window.__dshExtension.pickFiles({ multiple: true })
+  const limit = chosen.target ? nativeFileLimit : MiB
   if (!files.length) {
-    byId('large-file-help').open = true
-    message('没有收到可上传的文件。超过 8 MiB 的文件可按下方指引上传。')
+    message(`没有选到可发送的文件。每个文件最多 ${limit / MiB} MiB。上传大文件的指引在附件菜单。`)
     return false
   }
-  let finished = 0
+  const allowed = files.filter((file) => file.size <= limit)
+  const skipped = files.length - allowed.length
+  if (allowed.length && !(await stageAttachment(draft, { kind: 'file', files: allowed }))) return false
+  if (skipped) message(`${skipped} 个文件超过 ${limit / MiB} MiB。${largeFileInstructions(chosen)}`, !allowed.length)
+  return false
+}
+
+async function sendDraft(chosen, draft) {
+  guardDestination(chosen)
+  if (draft.attachment?.kind === 'plugin' && !(await confirmAction(`把「${draft.attachment.label}」打包发送到${chosen.label}？`, '发送'))) return false
+  let sent = 0
   try {
-    for (const file of files) {
-      const label = `${file.name}（${finished + 1}/${files.length}）`
-      try {
-        uploadProgress(`正在上传 ${label}`, file.size)
-        await uploadFile(chosen, file, label)
-        finished += 1
-      } catch (error) {
-        error.message = `${file.name}：${error.message}${finished ? ` 已发送 ${finished} 个文件。` : ''}`
-        throw error
-      }
+    if (draft.text.trim()) {
+      await send(chosen, 'note', { text: draft.text })
+      draft.text = ''
+      sent += 1
+      await persistDrafts(draft.device)
     }
+    const attachment = draft.attachment
+    if (attachment?.kind === 'file') {
+      for (const [index, file] of attachment.files.entries()) {
+        const label = `${file.name}（${index + 1}/${attachment.files.length}）`
+        try {
+          uploadProgress(`正在上传 ${label}`, file.size)
+          await uploadFile(chosen, file, label)
+        } catch (error) {
+          error.message = `${file.name}：${error.message}`
+          throw error
+        }
+        const remaining = attachment.files.slice(index + 1)
+        draft.attachment = remaining.length ? { ...attachment, files: remaining } : null
+        sent += 1
+        renderComposer()
+      }
+    } else if (attachment) {
+      await send(chosen, attachment.kind, attachment.values)
+      if (attachment.kind === 'card' && draft.card === attachment.values) draft.card = emptyCard()
+      if (attachment.kind === 'pack' && draft.names === attachment.values.names) draft.names = []
+      draft.attachment = null
+      await persistDrafts(draft.device)
+    }
+  } catch (error) {
+    if (sent) error.message = `已发送 ${sent} 项，剩余草稿已保留。${error.message}`
+    throw error
   } finally {
     byId('upload-status').hidden = true
+    renderComposer()
   }
-  message(`已将 ${finished} 个文件发送到${chosen.label}。`)
+  const failedToClear = draftStores.get(draft.device)?.failed
+  message(`已发送到${chosen.label}。${failedToClear ? '手机上保存的草稿未能更新，重新打开时请核对。' : ''}`, failedToClear)
 }
 
 async function refreshNearby() {
@@ -1048,27 +1458,84 @@ function bindForm(id, run) {
   })
 }
 
-byId('destinations').addEventListener('change', (event) => {
-  if (!online || busy) return
-  scope = event.target.value
-  message()
-  renderState()
+byId('sheet-close').addEventListener('click', closeSheet)
+byId('sheet').addEventListener('cancel', (event) => {
+  if (busy) event.preventDefault()
 })
+byId('destination-switch').addEventListener('click', () => openSheet('destinations', '发送到'))
+byId('device-info').addEventListener('click', () => openSheet('device-panel', '所选电脑'))
 byId('refresh').addEventListener('click', () => void refresh(true))
-byId('upload').addEventListener('click', () => withDestination(upload))
+byId('to-inbox').addEventListener('click', () => {
+  if (snapshot?.hostId) selectDestination('inbox')
+})
+byId('to-room').addEventListener('click', () => {
+  const room = roomIdentity()
+  if (roomAvailable(room)) selectDestination('room', room)
+})
+byId('move-to-inbox').addEventListener('click', moveDraftToInbox)
+byId('install-inbox').addEventListener('click', () => {
+  if (scope !== 'inbox') selectDestination('inbox')
+  const items = byId('items')
+  const firstRequest = items.querySelector('[data-install-status="pending"]') || items.querySelector('[data-install-id]')
+  requestAnimationFrame(() => firstRequest?.scrollIntoView({ block: 'center' }))
+})
 
-for (const kind of ['note', 'card']) {
-  bindForm(kind, (form) => {
-    const values = Object.fromEntries(new FormData(form))
-    withDestination(async (chosen) => {
-      await send(chosen, kind, values)
-      form.reset()
-    })
-  })
-}
-for (const id of Object.keys(catalogConfig)) {
-  byId(id).addEventListener('toggle', () => { if (byId(id).open) void loadCatalog(id) })
-}
+byId('compose-text').addEventListener('input', () => {
+  const draft = draftFor()
+  if (!draft) return
+  draft.text = byId('compose-text').value
+  void persistDrafts(draft.device)
+  resizeComposer()
+  updateControls()
+})
+bindForm('composer', () => {
+  const chosen = destination()
+  const draft = draftFor()
+  if (!chosen || !(draft?.text.trim() || draft?.attachment)) return
+  void perform(() => sendDraft(chosen, draft), true, { room: chosen.room, draft })
+})
+byId('attachment-button').addEventListener('click', () => {
+  byId('card-option-hint').textContent = hasCardDraft(draftFor().card) ? '继续编辑提示词草稿' : '写一张提示词卡片'
+  openSheet('attachments', '添加附件')
+})
+byId('upload').addEventListener('click', () => {
+  const chosen = destination()
+  const draft = draftFor()
+  if (chosen && draft) void perform(() => pickAttachments(chosen, draft), false, { local: true })
+})
+byId('open-large-file-help').addEventListener('click', () => openSheet('large-file-help', '上传大文件'))
+byId('new-card').addEventListener('click', () => {
+  const draft = draftFor()
+  if (!draft || !destination()) return
+  const form = byId('card')
+  for (const [name, value] of Object.entries(draft.card)) form.elements.namedItem(name).value = value
+  openSheet('card-panel', '提示词')
+})
+byId('card').addEventListener('input', (event) => {
+  const draft = draftFor()
+  if (!draft) return
+  draft.card = Object.fromEntries(new FormData(event.currentTarget))
+  void persistDrafts(draft.device)
+})
+bindForm('card', (form) => {
+  const draft = draftFor()
+  const values = Object.fromEntries(new FormData(form))
+  if (!draft || busy || !destination()) return
+  if (!values.title.trim() || !values.body.trim()) return message('请填写提示词标题和正文。', true)
+  draft.card = values
+  void stageAttachment(draft, cardAttachment(values))
+})
+
+byId('select-skill').addEventListener('click', () => openSheet('skills', '电脑上的技能'))
+byId('select-plugin').addEventListener('click', () => openSheet('plugins', '电脑上的本地插件'))
+byId('select-pack').addEventListener('click', () => {
+  packDraft = draftFor()
+  if (!packDraft) return
+  const names = new Set(packDraft.names)
+  byId('pack-list').querySelectorAll('input[name="names"]').forEach((input) => { input.checked = names.has(input.value) })
+  openSheet('packs', '插件组合')
+})
+
 function selectedPackNames() {
   const names = [...new Set(new FormData(byId('pack')).getAll('names'))]
   if (names.length <= 120) return names
@@ -1076,14 +1543,17 @@ function selectedPackNames() {
   return []
 }
 
-byId('pack').addEventListener('change', updateControls)
-bindForm('pack', (form) => {
+byId('pack').addEventListener('change', () => {
+  if (packDraft) packDraft.names = [...new Set(new FormData(byId('pack')).getAll('names'))]
+  updateControls()
+})
+bindForm('pack', () => {
+  if (busy || !packDraft || !destination()) return
   const names = selectedPackNames()
   if (!names.length) return
-  withDestination(async (chosen) => {
-    await send(chosen, 'pack', { names })
-    form.reset()
-  })
+  packDraft.names = names
+  const label = `插件组合 · ${names.length} 个插件`
+  void stageAttachment(packDraft, { kind: 'pack', label, values: { names } })
 })
 byId('export-pack').addEventListener('click', () => {
   if (!hasFeature('manage')) return
@@ -1092,6 +1562,7 @@ byId('export-pack').addEventListener('click', () => {
   const host = hostKey()
   const hostId = snapshot.hostId
   void perform(async () => {
+    guardHost(host)
     const generated = await request('pack-export', { hostId, names })
     guardHost(host)
     byId('exported-pack').value = generated.code
@@ -1101,21 +1572,36 @@ byId('export-pack').addEventListener('click', () => {
   })
 })
 byId('copy-exported-pack').addEventListener('click', () => void copyText(byId('exported-pack')))
+
 const receivedCode = byId('received-code')
 const receivedPackPreview = byId('received-pack-preview')
-receivedCode.addEventListener('input', () => receivedPackPreview.replaceChildren())
+byId('paste-code').addEventListener('click', () => {
+  const inbox = draftFor(null)
+  if (!inbox || !hasFeature('manage')) return
+  if (previewHost !== hostKey() || receivedCode.value !== inbox.code) receivedPackPreview.replaceChildren()
+  receivedCode.value = inbox.code
+  openSheet('receive-pack-panel', '接收插件码')
+})
+receivedCode.addEventListener('input', () => {
+  const inbox = draftFor(null)
+  if (inbox) inbox.code = receivedCode.value
+  receivedPackPreview.replaceChildren()
+})
 byId('paste-pack').addEventListener('click', async () => {
-  const host = hostKey()
+  const inbox = draftFor(null)
+  if (!inbox) return
   const original = receivedCode.value
   try {
     const code = (await navigator.clipboard.readText()).trim()
-    if (host !== hostKey() || receivedCode.value !== original) return
+    if (inbox !== draftFor(null) || receivedCode.value !== original || !isSheet('receive-pack-panel')) return
     if (code.length > receivedCode.maxLength) return message('插件码过长，请核对复制的内容。', true)
     if (!code) return message('剪贴板没有文本。')
+    inbox.code = code
     receivedCode.value = code
     receivedPackPreview.replaceChildren()
     receivedCode.focus()
   } catch {
+    if (!isSheet('receive-pack-panel')) return
     receivedCode.focus()
     message('请长按插件码输入框，使用系统菜单粘贴。')
   }
@@ -1125,10 +1611,26 @@ bindForm('receive-pack', () => {
   const code = receivedCode.value.trim()
   if (!chosen || !code || !hasFeature('manage')) return
   if (code.length > receivedCode.maxLength) return message('插件码过长，请核对复制的内容。', true)
-  void perform(() => showPackPreview(chosen, { code }, receivedPackPreview, () => receivedCode.value.trim() === code))
+  void perform(async () => {
+    await showPackPreview(chosen, { code }, receivedPackPreview, () => receivedCode.value.trim() === code)
+    previewHost = chosen.host
+  })
 })
-byId('install-panel').addEventListener('toggle', () => {
-  if (byId('install-panel').open) void refreshInstallRequests()
+
+byId('join-room').addEventListener('click', () => {
+  openSheet('nearby-panel', '加入房间')
+  if (online) void refreshNearby()
+})
+byId('open-room-panel').addEventListener('click', () => openSheet('room-panel', '开房'))
+byId('invite-room').addEventListener('click', () => {
+  byId('room-settings-group').open = false
+  openSheet('room-panel', '邀请访客')
+})
+byId('room-settings').addEventListener('click', () => {
+  const settings = byId('room-settings-group')
+  settings.open = true
+  openSheet('room-panel', '房间设置')
+  settings.scrollIntoView({ block: 'nearest' })
 })
 
 const relayExposure = '启用后，持有链接的人可以从互联网进入房间并看到分享内容。确定启用？'
@@ -1149,11 +1651,12 @@ bindForm('open', (form) => {
     guardHost(host)
     await request('open', options)
     form.reset()
-    message('访客房间已开启。')
+    closeSheet()
+    message('已开房，可从发送去向进入。')
   }, true)
 })
 byId('close').addEventListener('click', () => {
-  const chosen = destination('room')
+  const chosen = destination('room', roomIdentity())
   if (!chosen) return
   const hostId = snapshot?.hostId
   const roomId = snapshot?.room?.id
@@ -1161,23 +1664,25 @@ byId('close').addEventListener('click', () => {
     if (!(await confirmAction('关闭房间后访客链接将失效。确定关房？', '关房', true))) return false
     guardDestination(chosen)
     await request('close', { hostId, roomId })
+    invalidRooms.add(draftKey(chosen.room.device, chosen.room))
+    closeSheet()
     message('房间已关闭。')
-  }, true)
+  }, true, { room: chosen.room })
 })
 byId('room-relay').addEventListener('click', () => {
-  const chosen = destination('room')
+  const chosen = destination('room', roomIdentity())
   if (!chosen?.target || !hasFeature('roomDetails')) return
   const enabled = !relayActive(snapshot.room.relay?.state)
   void perform(async () => {
     if (enabled && !(await confirmAction(relayExposure, '启用远程访客链接'))) return false
     guardDestination(chosen)
     await request('room-relay', { target: chosen.target, enabled })
-  }, true)
+  }, true, { room: chosen.room })
 })
 byId('invite').addEventListener('click', () => void inviteGuests())
 byId('copy-room-link').addEventListener('click', () => void copyText(byId('join-url')))
 byId('show-qr').addEventListener('click', () => {
-  const chosen = destination('room')
+  const chosen = destination('room', roomIdentity())
   if (!chosen) return
   const room = snapshot.room
   const key = roomQrKey
@@ -1194,19 +1699,19 @@ byId('show-qr').addEventListener('click', () => {
     }
     img.hidden = !img.hidden
     byId('show-qr').setAttribute('aria-expanded', String(!img.hidden))
-  })
+  }, false, { room: chosen.room })
 })
 
-byId('nearby-panel').addEventListener('toggle', () => {
-  if (online && byId('nearby-panel').open) void refreshNearby()
-})
 bindForm('match', (form) => {
   const code = form.elements.namedItem('code').value.trim()
   const result = byId('match-result')
+  const host = hostKey()
   result.replaceChildren()
   void perform(async () => {
     if (/^\d{4}$/.test(code)) {
+      guardHost(host)
       const match = await request(query('match-room', { code }))
+      guardHost(host)
       const link = match.found && guestLink(match.name ? `进入 ${match.name}` : '进入房间', match.joinUrl)
       if (link) result.append(link)
       else result.textContent = '所选电脑附近没有找到这个房间，请核对房间码。'
@@ -1215,8 +1720,21 @@ bindForm('match', (form) => {
       if (link) result.append(link)
       else result.textContent = '请输入 4 位房间码或完整的邻座访客链接。'
     }
-  })
+  }, false, { local: true })
 })
+
+const viewport = window.visualViewport
+if (viewport) {
+  const updateKeyboardInset = () => {
+    const editable = document.activeElement?.matches('textarea:not([readonly]), input:not([readonly], [type=checkbox])')
+    const overlap = editable && viewport.scale === 1 ? Math.max(0, document.documentElement.clientHeight - viewport.height - viewport.offsetTop) : 0
+    document.documentElement.style.setProperty('--keyboard-overlap', `${overlap}px`)
+  }
+  viewport.addEventListener('resize', updateKeyboardInset)
+  viewport.addEventListener('scroll', updateKeyboardInset)
+  document.addEventListener('focusin', updateKeyboardInset)
+  document.addEventListener('focusout', () => requestAnimationFrame(updateKeyboardInset))
+}
 
 renderState()
 if (typeof window.__dshHostFetch === 'function' || document.readyState === 'complete') void refresh()

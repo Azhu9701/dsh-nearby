@@ -60,10 +60,10 @@ dsh plugin --profile web add github:Azhu9701/dsh-nearby
 
 Reload when prompted (or press the refresh button in the sidebar), then open the **NextSeat** panel.
 
-1. Open **NextSeat**, enter a display name, pick a duration and click **Open a room**.
-2. Hand the QR code or link to the people around you; they open it in a phone browser.
-3. They upload files, drop prompt cards or leave notes; you see everything live and can save or import it.
-4. Click **Close room** when done: the port is released and the room is gone.
+1. Open **NextSeat**, select **Room**, and click **Open a room**. You can name the room and set its duration.
+2. Click **Invite guests** and share the QR code or link. Guests can send and receive notes, files, and prompts from their phone browser.
+3. Write a note or use **Add attachment** in the composer, then send. Room guests can see everything shared to the room. Use **Computer inbox** for content that should stay between the computer and its paired devices.
+4. Close the room from **Room settings** when done. The invitation expires immediately. You can still view an unsent room draft and choose to move it to the inbox.
 
 <p align="center">
   <img src="assets/screenshot-guest.png" width="300" alt="Guest page on a phone" />
@@ -75,23 +75,18 @@ Reload when prompted (or press the refresh button in the sidebar), then open the
 
 ### Use NextSeat in the DSH mobile app
 
-On your paired computer, install NextSeat **0.10.0** or later and a version of the [DSH mobile plugin](https://github.com/WNLUO/dsh-mobile-plugin) that supports third-party extensions. On your phone, install or update **NextSeat** in **Settings → Extensions**. Open NextSeat from the sidebar and choose a computer if you have several paired. Reopen the extension to choose another computer.
+The redesigned composer requires NextSeat **0.11.0** or later on the paired computer and a version of the [DSH mobile plugin](https://github.com/WNLUO/dsh-mobile-plugin) that supports third-party extensions. On your phone, install or update **NextSeat** in **Settings → Extensions**. Choose a computer when opening the extension if you have several paired. Reopen the extension to switch computers.
 
-- **Send and receive.** Share files, notes, prompts, skills, and plugins with the selected computer's inbox or room over the paired connection. The phone can view full content, import prompts and clear the inbox. The inbox persists after room closure and restart, and room guests have no inbox access.
-- **Manage a room.** Set the host name and duration, see participants, copy the invitation, and turn the remote guest link on or off.
-- **Install skills or plugins.** Choose an installation type on a received ZIP or paste a plugin code and preview it. Submit a request, then open **Computer plugins → NextSeat → Installation requests** in the App to confirm it with device management permission. You can also confirm from NextSeat on the computer. Installation runs on the selected computer and the extension shows the result.
-- **Transfer larger files.** The extension can pick or save files up to 8 MiB. For larger files, open **Computer plugins → NextSeat** in the App with device management permission. The remote inbox accepts files up to 2 GiB. When the remote guest link is active, the host can upload up to 95 MiB per file from the web panel into the room.
+- **Choose where to send.** The **Computer inbox** is selected by default and is private to the computer and its paired devices. To share with guests, tap the destination and select the open room. Each destination keeps its own draft, and you can move an unsent draft to the inbox after closing a room. If you allow the app to save drafts, notes and prompts are restored when you select the original computer again. Pick files again after leaving the extension.
+- **Share and invite.** Write a note or add attachments in the composer. Open shared items to read them in full, save files, or import prompts. Select the room to open its invitation and settings, see the room code, or turn cross-network access on or off.
+- **Confirm installations.** Preview a received ZIP or plugin code and submit an installation request. To approve or decline it, open the **Computer inbox** in NextSeat on the computer or use **Computer plugins → NextSeat → Computer inbox** in the app with device management permission. Installation runs on the selected computer. The result appears in the extension's inbox.
+- **Transfer larger files.** The extension can pick or save files up to 8 MiB each. For larger files, open **Computer plugins → NextSeat** in the app and choose **Computer inbox** or **Room**. The computer inbox accepts files up to 2 GiB. With cross-network invitations enabled, the host can upload up to 95 MiB per file into the room from the desktop panel.
 
-### Share plugins: one code, a whole setup
+### Share plugin sets and local plugins
 
-Anyone in the room can hand over the plugin set they tuned, not just files:
-
-1. Click **Share plugins**, tick what to give (anything installed from `link:`/`file:` is skipped — the other machine cannot use it), then **Generate code**.
-2. The result is one `NSP1-…` string: JSON, deflate, base64url. **Two plugins out of 31 came to 136 characters**, so it travels in a single chat message.
-3. The other side clicks **Receive a pack**, pastes the code, hits **See what it installs** — a preview lists install / enable / manual-upgrade / already-installed — and only then **Install into my DSH**.
-4. A restart notice tells them when to reload DSH; the guest page can also copy the code for a nearby DSH user.
-
-Preview is a hard gate: look first, install second. DSH's installer refuses to "upgrade", so a version mismatch is reported as a manual step rather than silently downgraded.
+1. Open **Room** in the desktop panel and choose **Add attachment → Portable plugin pack**. Select plugins and generate an `NSP1-…` code. Copy the code to share it separately, or add it to the draft and send it to the room.
+2. For plugins installed from `link:` or `file:` directories, use **Add attachment → Local plugin archive**. Recipients can download the ZIP and choose to install it through NextSeat.
+3. To use a plugin code, choose **Install from code** in the computer inbox or open the preview from a pack shared in the room. Review the plan before installing or enabling any plugins. For an upgrade, use the DSH plugins settings.
 
 ## How it works
 

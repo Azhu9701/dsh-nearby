@@ -51,23 +51,6 @@ test('lists curated screenshots that exist inside the repository', () => {
   }
 })
 
-test('keeps every host route behind the connection trust fence', () => {
-  // `webServer.register` alone hands out a route with no caller check: any
-  // local process, or a cross-site request from a page the user has open, could
-  // drive it. Dropping the fence during a refactor would not fail any other
-  // test, so the wiring is pinned as a contract.
-  const source = readFileSync(new URL('index.js', root), 'utf8')
-  assert.match(source, /connection\b/u, 'the host half must consult the connection service')
-  assert.match(source, /requestRejection/u, 'the host half must ask requestRejection')
-  const registered = source.match(/ctx\.webServer\.register\(/gu) ?? []
-  assert.ok(registered.length > 0, 'the plugin registers host routes')
-  assert.match(
-    source,
-    /if \(hostRejection\(ctx, req, res\)\) return/u,
-    'every registered route must return early when the fence refuses the call',
-  )
-})
-
 test('keeps the guest page and the locale metadata in the package', () => {
   const manifest = read('package.json')
   for (const required of ['guest.html', 'client.js', 'index.js', 'icon.svg']) {

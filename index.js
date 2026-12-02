@@ -554,7 +554,7 @@ async function createRoom({ hostName, name, minutes, relay = false }) {
   }
 
   const srv = createServer((req, res) => {
-    handleGuest(req, res).catch(() => {
+    handleGuest(r, req, res).catch(() => {
       try {
         sendJson(res, 500, { ok: false, error: 'server-error' })
       } catch {
@@ -610,6 +610,9 @@ async function closeRoom(reason, { immediate = false } = {}) {
   room = null
   if (r.timer) clearTimeout(r.timer)
   stopRelay(r)
+  const uploads = [...r.uploads.values()]
+  r.uploads.clear()
+  void Promise.allSettled(uploads.map((upload) => fsp.rm(upload.tmp, { force: true })))
   void reason
   beacon()
   if (immediate) {
@@ -999,6 +1002,7 @@ function roomSnapshot() {
     .slice(0, MAX_GUESTS)
     .map((p) => ({ id: p.id, name: p.name, at: p.joinedAt, online: now - p.lastSeen < ONLINE_WINDOW_MS }))
   return {
+    id: room.id,
     code: room.code,
     name: room.name || `邻座 ${room.code}`,
     hostName: room.hostName,
@@ -1546,11 +1550,12 @@ async function shareSkill(r, want, from) {
     const filesDir = join(r.dir, 'files')
     await fsp.mkdir(filesDir, { recursive: true })
     const clean = safeName(`${skill.id}.skill.zip`)
-    const dest = join(filesDir, `${Date.now().toString(36)}-${clean}`)
+    const id = randomBytes(6).toString('hex')
+    const dest = join(filesDir, `${id}-${clean}`)
     const hasher = makeHasher()
     await pipeline(createReadStream(zipPath), hasher.stream, createWriteStream(dest))
     const item = {
-      id: randomBytes(6).toString('hex'),
+      id,
       kind: 'skill',
       dir: 'to-guests',
       name: clean,
@@ -1699,8 +1704,21 @@ function pluginEntry(rawName, rawVersion, enabled) {
   return { name, version: version || '', enabled: enabled !== false }
 }
 
+function bundleLabel(value, language) {
+  if (typeof value === 'string') return value.trim()
+  if (!value || typeof value !== 'object') return ''
+  const locale = language.toLowerCase()
+  const base = locale.split('-')[0]
+  const labels = Object.entries(value)
+  for (const candidate of new Set([locale, base, 'en'])) {
+    const label = labels.find(([key, text]) => key.toLowerCase() === candidate && typeof text === 'string' && text.trim())
+    if (label) return label[1].trim()
+  }
+  return ''
+}
+
 /** 本机已装、且别人能照着装的插件。 */
-async function collectPlugins(ctx) {
+async function collectPlugins(ctx, language = 'en') {
   const manager = getPluginManager(ctx)
   if (!manager) return { available: false, entries: [], skipped: [] }
   let bundles = []
@@ -1731,8 +1749,8 @@ async function collectPlugins(ctx) {
       name: entry.name,
       version: entry.version,
       enabled: entry.enabled,
-      title: String(b.meta && b.meta.title ? b.meta.title : name),
-      description: String(b.description || '').slice(0, 160),
+      title: bundleLabel(b.meta?.title, language) || name,
+      description: (bundleLabel(b.meta?.description, language) || bundleLabel(b.description, language)).slice(0, 160),
     })
   }
   entries.sort((a, b) => a.name.localeCompare(b.name))
@@ -1959,11 +1977,12 @@ async function shareLocalPlugin(r, want, from) {
     const filesDir = join(r.dir, 'files')
     await fsp.mkdir(filesDir, { recursive: true })
     const clean = safeName(`${basename(hit.dir)}.plugin.zip`)
-    const dest = join(filesDir, `${Date.now().toString(36)}-${clean}`)
+    const id = randomBytes(6).toString('hex')
+    const dest = join(filesDir, `${id}-${clean}`)
     const hasher = makeHasher()
     await pipeline(createReadStream(zipPath), hasher.stream, createWriteStream(dest))
     const item = {
-      id: randomBytes(6).toString('hex'),
+      id,
       kind: 'plugin',
       dir: 'to-guests',
       name: clean,
@@ -2037,12 +2056,15 @@ function sendClosedPage(res) {
   sendHtml(res, html)
 }
 
-async function handleGuest(req, res) {
-  const r = room
+function sendGuestClosed(res) {
+  sendJson(res, 410, { ok: false, error: 'closed', message: '房间已关闭' })
+}
+
+async function handleGuest(r, req, res) {
   const u = new URL(req.url || '/', 'http://localhost')
   const seg = u.pathname.split('/').filter(Boolean)
 
-  const remoteOk = !!(r && r.relay && (r.relay.state === 'up' || r.relay.state === 'starting'))
+  const remoteOk = room === r && ['up', 'starting'].includes(r.relay?.state)
   if (!remoteOk && !isPrivateAddress(req.socket.remoteAddress)) {
     sendJson(res, 403, { ok: false, error: '仅限局域网访问' })
     return
@@ -2059,11 +2081,10 @@ async function handleGuest(req, res) {
   }
 
   if (req.method === 'GET' && seg[0] === 'r' && seg.length === 2) {
-    if (!r || seg[1] !== r.code) {
-      sendClosedPage(res)
-      return
-    }
-    sendHtml(res, await guestHtml())
+    if (room !== r || seg[1] !== r.code) return sendClosedPage(res)
+    const html = await guestHtml()
+    if (room !== r) return sendClosedPage(res)
+    sendHtml(res, html)
     return
   }
 
@@ -2071,10 +2092,7 @@ async function handleGuest(req, res) {
     sendJson(res, 404, { ok: false, error: 'not-found' })
     return
   }
-  if (!r || seg[2] !== r.code) {
-    sendJson(res, 410, { ok: false, error: 'closed', message: '房间已关闭' })
-    return
-  }
+  if (room !== r || seg[2] !== r.code) return sendGuestClosed(res)
   if (u.searchParams.get('k') !== r.token) {
     sendJson(res, 403, { ok: false, error: 'bad-token' })
     return
@@ -2094,6 +2112,7 @@ async function handleGuest(req, res) {
         hostName: r.hostName,
         expiresAt: r.expiresAt,
         serverNow: Date.now(),
+        maxFileBytes: MAX_FILE_BYTES,
         participants: ps.length,
         online: ps.filter((p) => Date.now() - p.lastSeen < ONLINE_WINDOW_MS).length,
       },
@@ -2113,6 +2132,7 @@ async function handleGuest(req, res) {
       sendJson(res, 400, { ok: false, error: 'bad-request' })
       return
     }
+    if (room !== r) return sendGuestClosed(res)
     const g = touchGuest(r, body.id, body.name)
     sendJson(res, 200, { ok: true, id: g.id, name: g.name })
     return
@@ -2129,6 +2149,7 @@ async function handleGuest(req, res) {
       sendJson(res, 200, { ok: true, item: publicItem(item) })
     } catch (err) {
       const code = err && err.code
+      if (room !== r) return sendGuestClosed(res)
       if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: err.message, maxFileBytes: err.maxFileBytes })
       else if (code === 'ROOM_FULL') sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
       else sendJson(res, 500, { ok: false, error: '上传中断' })
@@ -2145,8 +2166,9 @@ async function handleGuest(req, res) {
       sendJson(res, 400, { ok: false, error: 'bad-request' })
       return
     }
-    const size = Number(body.size || 0)
-    if (!Number.isFinite(size) || size <= 0) {
+    if (room !== r) return sendGuestClosed(res)
+    const size = Number(body?.size || 0)
+    if (!Number.isSafeInteger(size) || size <= 0) {
       sendJson(res, 400, { ok: false, error: '文件大小不对' })
       return
     }
@@ -2216,8 +2238,13 @@ async function handleGuest(req, res) {
     try {
       await pipeline(req, meter, createWriteStream(up.tmp, { flags: 'a' }))
     } catch {
+      if (room !== r) return sendGuestClosed(res)
       sendJson(res, 500, { ok: false, error: '这一片没传完' })
       return
+    }
+    if (room !== r) {
+      await fsp.rm(up.tmp, { force: true }).catch(() => {})
+      return sendGuestClosed(res)
     }
     up.received += declared
     up.chunks += 1
@@ -2241,8 +2268,15 @@ async function handleGuest(req, res) {
     try {
       await fsp.rename(up.tmp, finalPath)
     } catch {
+      if (room !== r) return sendGuestClosed(res)
       sendJson(res, 500, { ok: false, error: '保存失败' })
       return
+    }
+    r.uploads.delete(id)
+    if (room !== r || r.items.length >= MAX_ITEMS) {
+      await fsp.rm(finalPath, { force: true }).catch(() => {})
+      if (room !== r) return sendGuestClosed(res)
+      return sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
     }
     const item = {
       id,
@@ -2256,7 +2290,6 @@ async function handleGuest(req, res) {
       from: up.from,
     }
     r.items.push(item)
-    r.uploads.delete(id)
     sendJson(res, 200, { ok: true, item: publicItem(item) })
     return
   }
@@ -2270,6 +2303,7 @@ async function handleGuest(req, res) {
       sendJson(res, 400, { ok: false, error: 'bad-request' })
       return
     }
+    if (room !== r) return sendGuestClosed(res)
     try {
       const item = addCard(r, body, { dir: 'to-host', from: g.name })
       sendJson(res, 200, { ok: true, item: publicItem(item) })
@@ -2289,8 +2323,9 @@ async function handleGuest(req, res) {
       sendJson(res, 400, { ok: false, error: 'bad-request' })
       return
     }
+    if (room !== r) return sendGuestClosed(res)
     try {
-      const item = addNote(r, body.text, g.name)
+      const item = addNote(r, body?.text, g.name)
       sendJson(res, 200, { ok: true, item: publicItem(item) })
     } catch (err) {
       if (err && err.code === 'EMPTY_NOTE') sendJson(res, 400, { ok: false, error: '说点什么吧' })
@@ -2366,9 +2401,10 @@ function hostHeaderOk(req) {
   return req.headers['x-dsh-nearby'] === '1'
 }
 
-// Mobile requests arrive with the paired host's browser session. The bridge
-// forwards JSON bodies but cannot set the desktop panel's custom header.
-function hostRejection(ctx, req, res, required = false) {
+function hostRejection(ctx, req, res, peer, required = false) {
+  // DSH passes the authenticated peer to required routes. Older hosts leave
+  // this argument unset, so they still need the connection service check.
+  if (peer) return false
   let rejection
   try {
     const connection = ctx.get?.('connection')
@@ -2387,6 +2423,15 @@ function hostRejection(ctx, req, res, required = false) {
   res.statusCode = rejection
   res.end()
   return true
+}
+
+function currentHostRoom(res, roomId) {
+  if (roomId !== undefined && (!room || roomId !== room.id)) {
+    sendJson(res, 409, { ok: false, error: 'room-changed' })
+    return null
+  }
+  if (!room) sendJson(res, 409, { ok: false, error: 'no-room' })
+  return room
 }
 
 async function hostState(req, res) {
@@ -2408,11 +2453,11 @@ async function hostQr(req, res, mobile = false) {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  if (mobile) {
-    const query = new URL(req.url, 'http://localhost').searchParams
-    if (query.has('hostId') || query.has('roomId')) {
-      resolveMobileTarget({ hostId: query.get('hostId'), scope: 'room', roomId: query.get('roomId') })
-    }
+  const query = new URL(req.url, 'http://localhost').searchParams
+  if (mobile && (query.has('hostId') || query.has('roomId'))) {
+    resolveMobileTarget({ hostId: query.get('hostId'), scope: 'room', roomId: query.get('roomId') })
+  } else if (!mobile && query.has('roomId') && !currentHostRoom(res, query.get('roomId'))) {
+    return
   }
   if (!room) {
     sendJson(res, 404, { ok: false, error: 'no-room' })
@@ -2448,6 +2493,8 @@ async function hostOpen(req, res, mobile = false) {
   if (mobile && Object.hasOwn(body ?? {}, 'hostId')) {
     requireMobileHost(body.hostId)
     if (room) throw shareError('room-already-open', 409)
+  } else if (!mobile && body?.keepExisting === true && room) {
+    return sendJson(res, 409, { ok: false, error: 'room-already-open' })
   }
   try {
     await openRoom({ hostName: body.hostName, name: body.name, minutes: body.minutes, relay: body.relay === true })
@@ -2484,6 +2531,14 @@ async function hostClose(req, res, mobile = false) {
     if (Object.hasOwn(body, 'hostId') || Object.hasOwn(body, 'roomId')) {
       resolveMobileTarget({ hostId: body.hostId, scope: 'room', roomId: body.roomId })
     }
+  } else {
+    let body
+    try {
+      body = await readJsonBody(req, 8192)
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'bad-request' })
+    }
+    if (body?.roomId !== undefined && !currentHostRoom(res, body.roomId)) return
   }
   await closeRoom('host')
   sendJson(res, 200, { ok: true })
@@ -2498,19 +2553,18 @@ async function hostShare(req, res) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
-  const u = new URL(req.url || '/', 'http://127.0.0.1')
-  const name = u.searchParams.get('name') || 'file'
+  const query = new URL(req.url || '/', 'http://127.0.0.1').searchParams
+  const selected = currentHostRoom(res, query.get('roomId') ?? undefined)
+  if (!selected) return
+  const name = query.get('name') || 'file'
   try {
-    const item = await receiveFile(room, req, { name, dir: 'to-guests', from: room.hostName })
+    const item = await receiveFile(selected, req, { name, dir: 'to-guests', from: selected.hostName })
     sendJson(res, 200, { ok: true, item: publicItem(item) })
   } catch (err) {
     const code = err && err.code
     if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: err.message, maxFileBytes: err.maxFileBytes })
     else if (code === 'ROOM_FULL') sendJson(res, 507, { ok: false, error: '房间满了' })
+    else if (code === 'ROOM_CLOSED') sendJson(res, 409, { ok: false, error: 'room-changed' })
     else sendJson(res, 500, { ok: false, error: 'share-failed' })
   }
 }
@@ -2524,10 +2578,6 @@ async function hostShareCard(req, res, mobile = false) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
   let body
   try {
     body = await readJsonBody(req, 64 * 1024)
@@ -2535,11 +2585,13 @@ async function hostShareCard(req, res, mobile = false) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
+  const selected = currentHostRoom(res, body?.roomId)
+  if (!selected) return
   try {
     const item = addCard(
-      room,
-      { ...body, author: room.hostName },
-      { dir: 'to-guests', from: room.hostName },
+      selected,
+      { ...body, author: selected.hostName },
+      { dir: 'to-guests', from: selected.hostName },
     )
     sendJson(res, 200, { ok: true, item: publicItem(item) })
   } catch (err) {
@@ -2572,7 +2624,8 @@ async function hostPlugins(req, res, mobile = false) {
     return
   }
   try {
-    const out = await collectPlugins(hostCtx)
+    const language = new URL(req.url, 'http://localhost').searchParams.get('language') || (mobile ? 'zh' : 'en')
+    const out = await collectPlugins(hostCtx, language)
     sendJson(res, 200, { ok: true, ...out })
   } catch (err) {
     sendJson(res, 500, { ok: false, error: 'list-failed', detail: String(err && err.message) })
@@ -2642,6 +2695,7 @@ async function hostPreviewPlugins(req, res) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
+  if (body?.roomId !== undefined && !currentHostRoom(res, body.roomId)) return
   const code = packCodeFromBody(body)
   if (!code) {
     sendJson(res, 400, { ok: false, error: '把插件码粘进来' })
@@ -2684,6 +2738,7 @@ async function hostApplyPlugins(req, res) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
+  if (body?.roomId !== undefined && !currentHostRoom(res, body.roomId)) return
   const code = packCodeFromBody(body)
   if (!code) {
     sendJson(res, 400, { ok: false, error: '把插件码粘进来' })
@@ -2716,10 +2771,6 @@ async function hostSharePack(req, res) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
   let body = {}
   try {
     body = await readJsonBody(req, 96 * 1024)
@@ -2727,12 +2778,14 @@ async function hostSharePack(req, res) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
-  if (typeof body.code !== 'string' || !body.code.trim()) {
+  if (typeof body?.code !== 'string' || !body.code.trim()) {
     sendJson(res, 400, { ok: false, error: '插件码是空的' })
     return
   }
+  const selected = currentHostRoom(res, body.roomId)
+  if (!selected) return
   try {
-    const item = addPack(room, body.code, room.hostName)
+    const item = addPack(selected, body.code, selected.hostName)
     sendJson(res, 200, { ok: true, item: publicItem(item) })
   } catch (err) {
     const code = err && err.code
@@ -2770,10 +2823,6 @@ async function hostShareLocalPlugin(req, res, mobile = false) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
   let body = {}
   try {
     body = await readJsonBody(req, 16 * 1024)
@@ -2781,14 +2830,17 @@ async function hostShareLocalPlugin(req, res, mobile = false) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
+  const selected = currentHostRoom(res, body?.roomId)
+  if (!selected) return
   try {
-    const item = await shareLocalPlugin(room, body.name, room.hostName)
+    const item = await writeToRoom(selected, (bucket) => shareLocalPlugin(bucket, body.name, selected.hostName))
     sendJson(res, 200, { ok: true, item: publicItem(item) })
   } catch (err) {
     const code = err && err.code
     if (code === 'NO_PLUGIN') sendJson(res, 404, { ok: false, error: err.message })
     else if (code === 'NO_MANAGER') sendJson(res, 501, { ok: false, error: err.message })
-    else if (code === 'ROOM_FULL') sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
+    else if (code === 'room-changed') sendJson(res, 409, { ok: false, error: code })
+    else if (code === 'ROOM_FULL' || code === 'room-full') sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
     else if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: err.message })
     else sendJson(res, 500, { ok: false, error: '打包插件时出错了' })
   }
@@ -2803,10 +2855,6 @@ async function hostInstallLocalPlugin(req, res) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
   let body = {}
   try {
     body = await readJsonBody(req, 16 * 1024)
@@ -2814,8 +2862,10 @@ async function hostInstallLocalPlugin(req, res) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
-  const item = room.items.find(
-    (it) => it.id === body.id && (it.kind === 'plugin' || /\.zip$/i.test(String(it.name || ''))),
+  const selected = currentHostRoom(res, body?.roomId)
+  if (!selected) return
+  const item = selected.items.find(
+    (it) => it.id === body?.id && (it.kind === 'plugin' || /\.zip$/i.test(String(it.name || ''))),
   )
   if (!item) {
     sendJson(res, 404, { ok: false, error: '房间里没有这个插件包' })
@@ -2894,10 +2944,6 @@ async function hostNote(req, res, mobile = false) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
   let body = {}
   try {
     body = await readJsonBody(req, 16 * 1024)
@@ -2905,8 +2951,10 @@ async function hostNote(req, res, mobile = false) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
+  const selected = currentHostRoom(res, body?.roomId)
+  if (!selected) return
   try {
-    const item = addNote(room, body.text, room.hostName)
+    const item = addNote(selected, body.text, selected.hostName)
     sendJson(res, 200, { ok: true, item: publicItem(item) })
   } catch (err) {
     if (err && err.code === 'EMPTY_NOTE') sendJson(res, 400, { ok: false, error: '说点什么吧' })
@@ -2951,10 +2999,6 @@ async function hostShareSkill(req, res) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
   let body
   try {
     body = await readJsonBody(req, 16 * 1024)
@@ -2962,13 +3006,16 @@ async function hostShareSkill(req, res) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
+  const selected = currentHostRoom(res, body?.roomId)
+  if (!selected) return
   try {
-    const item = await shareSkill(room, body.name, room.hostName)
+    const item = await writeToRoom(selected, (bucket) => shareSkill(bucket, body.name, selected.hostName))
     sendJson(res, 200, { ok: true, item: publicItem(item) })
   } catch (err) {
     const code = err && err.code
     if (code === 'NO_SKILL') sendJson(res, 404, { ok: false, error: err.message })
-    else if (code === 'ROOM_FULL') sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
+    else if (code === 'room-changed') sendJson(res, 409, { ok: false, error: code })
+    else if (code === 'ROOM_FULL' || code === 'room-full') sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
     else if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: err.message })
     else sendJson(res, 500, { ok: false, error: '打包技能时出错了' })
   }
@@ -2983,10 +3030,6 @@ async function hostInstallSkill(req, res) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
   let body
   try {
     body = await readJsonBody(req, 16 * 1024)
@@ -2994,8 +3037,10 @@ async function hostInstallSkill(req, res) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
-  const item = room.items.find(
-    (it) => it.id === body.id && (it.kind === 'skill' || /\.zip$/i.test(String(it.name || ''))),
+  const selected = currentHostRoom(res, body?.roomId)
+  if (!selected) return
+  const item = selected.items.find(
+    (it) => it.id === body?.id && (it.kind === 'skill' || /\.zip$/i.test(String(it.name || ''))),
   )
   if (!item) {
     sendJson(res, 404, { ok: false, error: '房间里没有这个技能包' })
@@ -3022,10 +3067,6 @@ async function hostImport(req, res) {
     sendJson(res, 403, { ok: false, error: 'forbidden' })
     return
   }
-  if (!room) {
-    sendJson(res, 409, { ok: false, error: 'no-room' })
-    return
-  }
   let body = {}
   try {
     body = await readJsonBody(req, 8 * 1024)
@@ -3033,13 +3074,15 @@ async function hostImport(req, res) {
     sendJson(res, 400, { ok: false, error: 'bad-request' })
     return
   }
-  const item = room.items.find((i) => i.id === body.id)
+  const selected = currentHostRoom(res, body?.roomId)
+  if (!selected) return
+  const item = selected.items.find((i) => i.id === body?.id)
   if (!item || item.kind !== 'card') {
     sendJson(res, 404, { ok: false, error: 'not-found' })
     return
   }
   try {
-    const result = await importCard(item, room.code)
+    const result = await importCard(item, selected.code)
     sendJson(res, 200, result)
   } catch (err) {
     sendJson(res, 500, {
@@ -3050,19 +3093,28 @@ async function hostImport(req, res) {
   }
 }
 
+function findHostRoomItem(req, res) {
+  const query = new URL(req.url || '/', 'http://127.0.0.1').searchParams
+  const selected = query.has('roomId') ? currentHostRoom(res, query.get('roomId')) : room
+  if (res.headersSent) return null
+  const item = selected?.items.find((entry) => entry.id === query.get('id'))
+  if (!item) sendJson(res, 404, { ok: false, error: 'not-found' })
+  return item
+}
+
+async function hostItem(req, res) {
+  const item = findHostRoomItem(req, res)
+  if (item) sendJson(res, 200, { ok: true, item: fullMobileItem(item) })
+}
+
 async function hostFile(req, res) {
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
     return
   }
-  const u = new URL(req.url || '/', 'http://127.0.0.1')
-  const id = u.searchParams.get('id')
-  if (!room || !id) {
-    sendJson(res, 404, { ok: false, error: 'not-found' })
-    return
-  }
-  const item = room.items.find((i) => i.id === id)
-  if (!item || item.kind !== 'file' || !item.path) {
+  const item = findHostRoomItem(req, res)
+  if (!item) return
+  if (!item.path || !['file', 'skill', 'plugin'].includes(item.kind)) {
     sendJson(res, 404, { ok: false, error: 'not-found' })
     return
   }
@@ -3309,7 +3361,7 @@ async function mobileState(_req, res) {
   const inbox = await inboxSnapshot()
   const snapshot = roomSnapshot()
   const current = snapshot && {
-    id: room.id, code: snapshot.code, name: snapshot.name, hostName: snapshot.hostName,
+    id: snapshot.id, code: snapshot.code, name: snapshot.name, hostName: snapshot.hostName,
     expiresAt: snapshot.expiresAt, onlineCount: snapshot.onlineCount, participants: snapshot.participants,
     joinUrl: snapshot.joinUrl, urls: snapshot.urls.map(({ iface, url, local }) => ({ iface, url, local })),
     totalBytes: snapshot.totalBytes, itemCount: snapshot.itemCount,
@@ -3322,10 +3374,21 @@ async function mobileState(_req, res) {
   })
 }
 
+async function hostSetRelay(req, res) {
+  const { roomId, enabled } = await readMobileBody(req, 8192)
+  if (typeof roomId !== 'string' || typeof enabled !== 'boolean') throw shareError('bad-request', 400)
+  const selected = currentHostRoom(res, roomId)
+  if (selected) sendJson(res, 200, { ok: true, relay: setRoomRelay(selected, enabled) })
+}
+
 async function mobileSetRelay(req, res) {
   const { target, enabled } = await readMobileBody(req, 8192)
   if (target?.scope !== 'room' || typeof enabled !== 'boolean') throw shareError('bad-request', 400)
   const selected = resolveMobileTarget(target)
+  sendJson(res, 200, { ok: true, relay: setRoomRelay(selected, enabled) })
+}
+
+function setRoomRelay(selected, enabled) {
   if (enabled) {
     if (!['up', 'starting'].includes(selected.relay?.state)) {
       stopRelay(selected)
@@ -3335,7 +3398,7 @@ async function mobileSetRelay(req, res) {
       })
     }
   } else stopRelay(selected)
-  sendJson(res, 200, { ok: true, relay: { state: selected.relay?.state || 'idle' } })
+  return { state: selected.relay?.state || 'idle' }
 }
 
 function shareError(code, status) {
@@ -3357,6 +3420,11 @@ function resolveMobileTarget(target) {
 async function writeToMobileTarget(target, createItem) {
   const selected = resolveMobileTarget(target)
   if (!selected) return remoteInbox.add((bucket) => createItem(bucket, () => true))
+  return writeToRoom(selected, createItem)
+}
+
+async function writeToRoom(selected, createItem) {
+  if (room !== selected) throw shareError('room-changed', 409)
   if (selected.items.length >= MAX_ITEMS) throw shareError('room-full', 507)
   const item = await createItem({ dir: selected.dir, relay: selected.relay, items: [] }, () => room === selected)
   if (room !== selected || selected.items.length >= MAX_ITEMS) {
@@ -3401,38 +3469,46 @@ async function mobilePackExport(req, res) {
   sendJson(res, 200, { ok: true, code: encodePluginCode(entries), count: names.length, names })
 }
 
+async function addDirectedShare(bucket, body, from, inbox) {
+  let item
+  switch (body.kind) {
+    case 'note':
+      if (typeof body.text !== 'string') throw shareError('bad-request', 400)
+      item = addNote(bucket, body.text, from)
+      break
+    case 'card':
+      if (typeof body.title !== 'string' || typeof body.body !== 'string') throw shareError('bad-request', 400)
+      item = addCard(bucket, { title: body.title, body: body.body, tags: body.tags, author: from }, { from, dir: 'to-guests', persist: false })
+      break
+    case 'skill':
+      if (typeof body.name !== 'string' || !body.name.trim()) throw shareError('bad-request', 400)
+      item = await shareSkill(bucket, body.name, from)
+      break
+    case 'plugin':
+      if (typeof body.name !== 'string' || !body.name.trim()) throw shareError('bad-request', 400)
+      item = await shareLocalPlugin(bucket, body.name, from)
+      break
+    case 'pack':
+      if (typeof body.code !== 'string') throw shareError('bad-request', 400)
+      item = addPack(bucket, body.code, from)
+      break
+    default:
+      throw shareError('bad-request', 400)
+  }
+  if (inbox) item.dir = 'to-inbox'
+  return item
+}
+
 async function mobileSend(req, res) {
   const body = await readMobileBody(req)
-  const { target, kind } = body
+  const { target } = body
   const selected = resolveMobileTarget(target)
   const from = selected?.hostName || '手机'
   const item = await writeToMobileTarget(target, async (bucket) => {
-    let entry
-    switch (kind) {
-      case 'note':
-        if (typeof body.text !== 'string') throw shareError('bad-request', 400)
-        entry = addNote(bucket, body.text, from)
-        break
-      case 'card':
-        if (typeof body.title !== 'string' || typeof body.body !== 'string') throw shareError('bad-request', 400)
-        entry = addCard(bucket, { title: body.title, body: body.body, tags: body.tags, author: from }, { from, dir: 'to-guests', persist: false })
-        break
-      case 'skill':
-        if (typeof body.name !== 'string' || !body.name.trim()) throw shareError('bad-request', 400)
-        entry = await shareSkill(bucket, body.name, from)
-        break
-      case 'plugin':
-        if (typeof body.name !== 'string' || !body.name.trim()) throw shareError('bad-request', 400)
-        entry = await shareLocalPlugin(bucket, body.name, from)
-        break
-      case 'pack':
-        entry = addPack(bucket, encodePluginCode(await selectMobilePlugins(body.names)), from)
-        break
-      default:
-        throw shareError('bad-request', 400)
-    }
-    if (!selected) entry.dir = 'to-inbox'
-    return entry
+    const share = body.kind === 'pack'
+      ? { ...body, code: encodePluginCode(await selectMobilePlugins(body.names)) }
+      : body
+    return addDirectedShare(bucket, share, from, !selected)
   })
   sendJson(res, 200, { ok: true, item: mobileItem(item) })
 }
@@ -3798,6 +3874,13 @@ async function hostDecideInstall(req, res) {
   sendJson(res, 200, { ok: true, request: installRequestView(record) })
 }
 
+async function hostRemoteInboxSend(req, res) {
+  const body = await readMobileBody(req)
+  const from = defaultHostName()
+  const item = await remoteInbox.add((bucket) => addDirectedShare(bucket, body, from, true))
+  sendJson(res, 200, { ok: true, item: mobileItem(item) })
+}
+
 async function hostRemoteInboxUpload(req, res) {
   const name = new URL(req.url, 'http://localhost').searchParams.get('name') || 'file'
   if (Number(req.headers['content-length']) > MAX_FILE_BYTES) throw shareError('too-large', 413)
@@ -3811,8 +3894,9 @@ function scopedRoute(ctx, path, method, handler, mobile, raw = false) {
   return ctx.webServer.register({
     kind: 'exact',
     path,
-    handler: async (req, res) => {
-      if (hostRejection(ctx, req, res, true)) return
+    auth: 'required',
+    handler: async (req, res, peer) => {
+      if (hostRejection(ctx, req, res, peer, true)) return
       if (req.method !== method) return sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
       if (method === 'POST') {
         if (!mobile && !hostHeaderOk(req)) return sendJson(res, 403, { ok: false, error: 'forbidden' })
@@ -3857,7 +3941,7 @@ const mobileRoutes = [
 const remoteInboxRoutes = [
   ['', 'GET', hostRemoteInbox], ['/item', 'GET', hostRemoteInboxItem], ['/file', 'GET', hostRemoteInboxFile],
   ['/import', 'POST', hostRemoteInboxImport], ['/remove', 'POST', hostRemoteInboxRemove],
-  ['/upload', 'POST', hostRemoteInboxUpload, true],
+  ['/send', 'POST', hostRemoteInboxSend], ['/upload', 'POST', hostRemoteInboxUpload, true],
 ]
 
 export const name = 'dsh-nearby'
@@ -3896,8 +3980,9 @@ export function apply(ctx) {
       ctx.webServer.register({
         kind: 'exact',
         path,
-        handler: (req, res) => {
-          if (hostRejection(ctx, req, res)) return
+        auth: 'required',
+        handler: (req, res, peer) => {
+          if (hostRejection(ctx, req, res, peer)) return
           Promise.resolve(handler(req, res)).catch(() => {
             try {
               sendJson(res, 500, { ok: false, error: 'handler-failed' })
@@ -3913,6 +3998,8 @@ export function apply(ctx) {
   for (const [route, method, handler] of mobileRoutes) {
     ctx.effect(() => scopedRoute(ctx, MOBILE_PREFIX + route, method, handler, true))
   }
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/item', 'GET', hostItem, false))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/room-relay', 'POST', hostSetRelay, false))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/install-requests', 'GET', listInstallRequests, false))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/install-requests/decision', 'POST', hostDecideInstall, false))
   for (const [route, method, handler, raw] of remoteInboxRoutes) {

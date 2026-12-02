@@ -1,8 +1,8 @@
 {
   "name": "邻座 NextSeat",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "apiVersion": "1",
-  "capabilities": ["host.data", "file.pick", "file.save"],
+  "capabilities": ["host.data", "file.pick", "file.save", "storage"],
   "hostData": { "service": "dsh-nearby", "match": ["/api/dsh-nearby/mobile/"] },
   "entry": { "name": "邻座", "slot": "normal", "icon": true, "device": "require" },
   "purpose": "从手机管理已配对电脑上的邻座分享房间，分享文件、提示词和本地插件包。",

@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-nearby',
   factory(require) {
     const React = require('react')
-    const { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } = React
+    const { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } = React
     const h = React.createElement
 
     const API = '/dsh-nearby/api'
@@ -16,225 +16,250 @@ window.__ModuleLoader__.load({
     const INSTALL_REQUESTS = '/install-requests'
     const MAX_INBOX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
     const MAX_ROOM_RELAY_UPLOAD_BYTES = 95 * 1024 * 1024
+    const PANEL_LOCALE = 'dsh-nearby.panel'
     const INBOX_LOCALE = 'dsh-nearby.inbox'
     const INSTALL_LOCALE = 'dsh-nearby.installRequests'
-    const INBOX_LABELS = {
-      zh: {
-        title: '远程收件箱',
-        hint: '在手机 App 的邻座选这台电脑，再选「这台电脑的收件箱」发送。',
-        open: '查看收件',
-        close: '收起',
-        refresh: '刷新',
-        loading: '读取收件中…',
-        loadError: '读不到远程收件',
-        authRequired: '连接未获授权，请重新登录或连接这台电脑。',
-        empty: '还没有远程收件。',
-        upload: '发文件到收件箱',
-        uploadHint: '单个文件最多 2 GiB。',
-        uploadTooLarge: '文件超过 2 GiB 上限',
-        uploadFull: '收件箱已满',
-        uploadError: '上传失败',
-        uploadInterrupted: '上传中断',
-        uploadSaving: '正在保存到收件箱…',
-        uploaded: '已发到收件箱',
-        share: '分享',
-        file: '文件',
-        skill: '技能包',
-        plugin: '本地插件包',
-        pack: '插件码',
-        card: '提示词',
-        note: '留言',
-        from: '来自',
-        device: '配对设备',
-        author: '作者',
-        saveFile: '保存文件',
-        saveSkill: '保存技能包',
-        savePlugin: '保存插件包',
-        view: '查看全文',
-        hide: '收起内容',
-        reading: '读取全文中…',
-        readError: '读不到全文',
-        missing: '这条收件已经不在收件箱里',
-        copy: '复制全文',
-        copySuccess: '已复制',
-        previewPack: '预览本机安装',
-        previewPackError: '读不到安装预览',
-        previewPackEmpty: '插件码里没有可预览的项目。',
-        copyError: '复制失败，可以手动选中内容复制',
-        import: '导入提示词库',
-        imported: '已导入提示词库',
-        duplicate: '这张已经导入过了',
-        importError: '导入失败',
-        remove: '删除',
-        removed: '已删除',
-        removeError: '删除失败',
-        confirm: '删除这条收件？',
-        confirmRemove: '确认删除',
-        cancel: '取消',
-      },
-      en: {
-        title: 'Remote inbox',
-        hint: 'In NextSeat on your phone, select this computer and choose Remote inbox to send a share.',
-        open: 'Open inbox',
-        close: 'Collapse',
-        refresh: 'Refresh',
-        loading: 'Loading the inbox…',
-        loadError: 'Could not load the inbox',
-        authRequired: 'Access denied. Sign in or reconnect to this computer.',
-        empty: 'Nothing has arrived yet.',
-        upload: 'Send files to inbox',
-        uploadHint: 'Up to 2 GiB per file.',
-        uploadTooLarge: 'The file exceeds the 2 GiB limit',
-        uploadFull: 'The inbox is full',
-        uploadError: 'Upload failed',
-        uploadInterrupted: 'Upload interrupted',
-        uploadSaving: 'Saving to the inbox…',
-        uploaded: 'Sent to the inbox',
-        share: 'Share',
-        file: 'File',
-        skill: 'Skill archive',
-        plugin: 'Local plugin archive',
-        pack: 'Plugin code',
-        card: 'Prompt',
-        note: 'Note',
-        from: 'From',
-        device: 'Paired device',
-        author: 'Author',
-        saveFile: 'Save file',
-        saveSkill: 'Save skill archive',
-        savePlugin: 'Save plugin archive',
-        view: 'View full content',
-        hide: 'Collapse content',
-        reading: 'Loading the full content…',
-        readError: 'Could not load the full content',
-        missing: 'This share is no longer in the inbox',
-        copy: 'Copy full content',
-        copySuccess: 'Copied',
-        previewPack: 'Preview local installation',
-        previewPackError: 'Could not load the installation preview',
-        previewPackEmpty: 'This plugin code has no items to preview.',
-        copyError: 'Could not copy. Select the full content to copy it manually.',
-        import: 'Import into prompt library',
-        imported: 'Imported into the prompt library',
-        duplicate: 'This prompt has already been imported',
-        importError: 'Import failed',
-        remove: 'Delete',
-        removed: 'Deleted',
-        removeError: 'Delete failed',
-        confirm: 'Delete this share?',
-        confirmRemove: 'Confirm delete',
-        cancel: 'Cancel',
-      },
+    function dictionaries(messages) {
+      const entries = Object.entries(messages)
+      return {
+        zh: Object.fromEntries(entries.map(([key, [zh]]) => [key, zh])),
+        en: Object.fromEntries(entries.map(([key, [, en]]) => [key, en])),
+      }
     }
-    const INSTALL_LABELS = {
-      zh: {
-        title: '安装请求',
-        hint: '查看手机发来的请求，并决定是否在这台电脑安装。',
-        open: '查看请求',
-        close: '收起',
-        refresh: '刷新',
-        loading: '正在读取安装请求…',
-        loadError: '读不到安装请求，请刷新重试。',
-        authRequired: INBOX_LABELS.zh.authRequired,
-        empty: '还没有安装请求。',
-        pack: '插件码',
-        skill: '技能包',
-        plugin: '本地插件包',
-        from: '来源',
-        target: '安装到',
-        computer: '这台电脑',
-        phone: '手机',
-        created: '提交时间',
-        name: '名称',
-        skillId: '技能 ID',
-        version: '版本',
-        unspecifiedVersion: '未指定',
-        unpinnedVersion: '未固定，安装时从源获取',
-        size: '大小',
-        sha256: 'SHA-256',
-        action: '操作',
-        install: '安装',
-        enable: '启用',
-        skip: '跳过',
-        'manual-update': '需手动升级',
-        changes: '将执行的操作',
-        pending: '待审批',
-        running: '安装中',
-        succeeded: '处理完成',
-        failed: '安装失败',
-        rejected: '已拒绝',
-        cancelled: '已取消',
-        approve: '批准安装…',
-        confirm: '确认批准',
-        confirmHint: '批准后，这台电脑将执行上面列出的安装或启用操作。',
-        reject: '拒绝',
-        cancel: '取消',
-        submitting: '正在提交…',
-        decisionError: '提交决定失败，请刷新后重试。',
-        requestExpired: '这条请求已过期，请在手机上重新发起。',
-        anotherInstalling: '另一条请求正在安装，完成后可再批准。',
-        installed: '已安装或启用',
-        failedPackage: '失败的项目',
-        restart: '重启 DSH 后生效。',
-      },
-      en: {
-        title: 'Install requests',
-        hint: 'Review requests from your phone and decide whether to install on this computer.',
-        open: 'View requests',
-        close: 'Collapse',
-        refresh: 'Refresh',
-        loading: 'Loading install requests…',
-        loadError: 'Could not load install requests. Refresh to try again.',
-        authRequired: INBOX_LABELS.en.authRequired,
-        empty: 'No install requests yet.',
-        pack: 'Plugin code',
-        skill: 'Skill archive',
-        plugin: 'Local plugin archive',
-        from: 'Source',
-        target: 'Install on',
-        computer: 'This computer',
-        phone: 'Phone',
-        created: 'Submitted',
-        name: 'Name',
-        skillId: 'Skill ID',
-        version: 'Version',
-        unspecifiedVersion: 'Unspecified',
-        unpinnedVersion: 'Unpinned, resolved at install time',
-        size: 'Size',
-        sha256: 'SHA-256',
-        action: 'Action',
-        install: 'Install',
-        enable: 'Enable',
-        skip: 'Skip',
-        'manual-update': 'Manual update required',
-        changes: 'Requested changes',
-        pending: 'Awaiting review',
-        running: 'Installing',
-        succeeded: 'Completed',
-        failed: 'Installation failed',
-        rejected: 'Rejected',
-        cancelled: 'Cancelled',
-        approve: 'Approve install…',
-        confirm: 'Confirm approval',
-        confirmHint: 'Approval lets this computer perform the install or enable actions listed above.',
-        reject: 'Reject',
-        cancel: 'Cancel',
-        submitting: 'Submitting…',
-        decisionError: 'Could not submit the decision. Refresh and try again.',
-        requestExpired: 'This request expired. Submit a new request from your phone.',
-        anotherInstalling: 'Another request is installing. You can approve this one when it finishes.',
-        installed: 'Installed or enabled',
-        failedPackage: 'Failed package',
-        restart: 'Restart DSH to apply the changes.',
-      },
-    }
+
+    const PANEL_LABELS = dictionaries({
+      title: ['邻座', 'NextSeat'],
+      thisComputer: ['本机', 'This computer'],
+      destinations: ['分享去向', 'Share destinations'],
+      room: ['房间', 'Room'],
+      roomClosed: ['当前没有开放的房间', 'No room open'],
+      roomAudience: ['房间访客可见', 'Visible to room guests'],
+      inboxAudience: ['房间访客看不到', 'Private from room guests'],
+      join: ['加入房间', 'Join a room'],
+      joinCode: ['房间码或邀请链接', 'Room code or invite link'],
+      joinPlaceholder: ['输入四位房间码，或粘贴链接', 'Enter a four-digit code or paste a link'],
+      joining: ['正在查找…', 'Finding the room…'],
+      joinMissing: ['附近没有找到这间房。请核对房间码，或向房主索取最新邀请链接。', 'No room found nearby. Check the code or ask the host for a current invite link.'],
+      joinFound: ['找到的房间链接', 'Room link'],
+      enterRoom: ['进入房间', 'Enter room'],
+      nearby: ['附近的人', 'People nearby'],
+      nearbyError: ['读不到附近的人。', 'Could not load nearby people.'],
+      nearbyDisabled: ['本机未开启局域网发现。', 'Local network discovery is off on this computer.'],
+      nearbyEmpty: ['同一 Wi-Fi 下打开邻座的人会出现在这里。', 'People who open NextSeat on the same Wi-Fi will appear here.'],
+      neighbor: ['邻居', 'Nearby device'],
+      loading: ['读取中…', 'Loading…'],
+      refresh: ['刷新', 'Refresh'],
+      stateError: ['读不到房间状态。', 'Could not load the room status.'],
+      idleTitle: ['开个房间，大家就能分享', 'Open a room to share with guests'],
+      idleDescription: ['拿到邀请链接的人可以在浏览器里收发内容。', 'People with an invite link can share from their browser.'],
+      openRoom: ['开新房间', 'Open a room'],
+      openAndInvite: ['开房并邀请', 'Open and invite'],
+      opening: ['正在开房…', 'Opening the room…'],
+      openError: ['开房失败。', 'Could not open the room.'],
+      roomName: ['房间名', 'Room name'],
+      hostName: ['我的称呼', 'Your name'],
+      duration: ['开放时长', 'Room duration'],
+      allowRelay: ['允许跨网络加入', 'Allow access from other networks'],
+      roomCode: ['房间码', 'Room code'],
+      copyRoomCode: ['复制房间码', 'Copy room code'],
+      visitorsOnline: ['位访客在线', 'guests online'],
+      noVisitors: ['等待访客加入', 'Waiting for guests'],
+      timeLeft: ['还剩', 'Time left'],
+      timeExpired: ['已到时间', 'Time expired'],
+      hour: ['小时', 'h'],
+      minute: ['分', 'min'],
+      second: ['秒', 's'],
+      invite: ['邀请访客', 'Invite guests'],
+      settings: ['房间设置', 'Room settings'],
+      participants: ['房间里的人', 'Room visitors'],
+      online: ['在线', 'Online'],
+      offline: ['离线', 'Offline'],
+      roomFolder: ['房间文件目录', 'Room files folder'],
+      closeRoom: ['关闭房间', 'Close room'],
+      closeHint: ['关闭后，访客将无法继续收发，已有邀请链接会失效。', 'Guests will lose access and existing invite links will expire.'],
+      closeConfirm: ['确认关闭', 'Confirm closure'],
+      closeError: ['关闭房间失败。', 'Could not close the room.'],
+      cancel: ['取消', 'Cancel'],
+      dismiss: ['关闭', 'Close'],
+      shrinkQr: ['缩小二维码', 'Shrink QR code'],
+      enlargeQr: ['放大二维码', 'Enlarge QR code'],
+      qr: ['访客邀请二维码', 'Guest invite QR code'],
+      retryQr: ['重试二维码', 'Retry QR code'],
+      loadingQr: ['正在加载二维码…', 'Loading QR code…'],
+      localLink: ['本机预览链接', 'Local preview link'],
+      localOnly: ['这台电脑只有本机地址。访客可以通过跨网络邀请加入。', 'This computer only has a loopback address. Use a cross-network link to invite guests.'],
+      copyInvite: ['复制邀请文案', 'Copy invitation'],
+      inviteText: ['来邻座房间', 'Join my NextSeat room'],
+      relay: ['跨网络邀请', 'Cross-network invite'],
+      relayDescription: ['开启后，持有外网链接的访客可以进房。单个文件最多 95 MiB。', 'Guests can join from other networks with the public link. Up to 95 MiB per file.'],
+      relayLink: ['跨网络邀请链接', 'Cross-network invite link'],
+      relayStarting: ['正在启动访客线路…', 'Starting cross-network access…'],
+      relayFailed: ['访客线路未能启动。', 'Could not start cross-network access.'],
+      openLink: ['打开', 'Open'],
+      copyLink: ['复制', 'Copy'],
+      copied: ['已复制', 'Copied'],
+      copyError: ['复制失败，可以手动选中内容复制。', 'Could not copy. Select the content and copy it manually.'],
+      attach: ['添加附件', 'Add attachment'],
+      attachFile: ['文件', 'Files'],
+      attachCard: ['提示词卡片', 'Prompt card'],
+      attachSkill: ['技能包', 'Skill archive'],
+      attachPack: ['便携插件包', 'Portable plugin pack'],
+      attachPlugin: ['本地插件整包', 'Local plugin archive'],
+      removeFile: ['移除附件', 'Remove attachment'],
+      sendRoom: ['发到房间', 'Send to room'],
+      sendInbox: ['发到收件箱', 'Send to inbox'],
+      noteInput: ['留言', 'Note'],
+      composePlaceholder: ['写条留言，或添加附件…', 'Write a note or add an attachment…'],
+      stageAttachment: ['添加到草稿', 'Add to draft'],
+      unfinishedCard: ['未完成的提示词', 'Unfinished prompt card'],
+      clearDraft: ['移除旧草稿', 'Remove previous draft'],
+      sentRoom: ['已发到房间', 'Sent to the room'],
+      sentInbox: ['已发到收件箱', 'Sent to the inbox'],
+      sendError: ['发送失败，请重试。', 'Could not send. Try again.'],
+      fileLimit: ['单文件上限', 'File size limit'],
+      fileTooLarge: ['文件超过单文件上限', 'The file exceeds the size limit of'],
+      cardTitle: ['标题', 'Title'],
+      cardTags: ['标签', 'Tags'],
+      cardBody: ['提示词正文', 'Prompt text'],
+      draftKept: ['上一间房的草稿已保留。', 'Your draft from the previous room is still here.'],
+      moveDraft: ['改发收件箱', 'Move draft to inbox'],
+      inboxDraftExists: ['收件箱已有草稿。请先发送或清空它。', 'Send or clear the existing inbox draft first.'],
+      roomChanged: ['原房间已关闭或更换。', 'The original room has closed or changed.'],
+      roomAlreadyOpen: ['已有房间开放，请使用当前房间。', 'A room is already open. Use the current room.'],
+      roomFull: ['房间已满。', 'The room is full.'],
+      me: ['我', 'Me'],
+      guest: ['访客', 'Guest'],
+      missingRoomItem: ['这条分享已经不在房间里。', 'This share is no longer in the room.'],
+      installError: ['安装失败。', 'Could not install.'],
+      installedRestart: ['已安装，重启 DSH 后生效。', 'Installed. Restart DSH to apply the changes.'],
+      installed: ['已安装', 'Installed'],
+      nothingToInstall: ['没有需要安装或启用的插件。', 'No plugins to install or enable.'],
+      copyHash: ['复制校验前缀', 'Copy checksum prefix'],
+      previewInstall: ['预览安装', 'Preview installation'],
+      installLocal: ['装成本地插件', 'Install as local plugin'],
+      installSkill: ['装成技能', 'Install as skill'],
+      noAttachments: ['还没有附件', 'No attachments yet'],
+      roomReady: ['房间准备好了', 'The room is ready'],
+      roomReadyDescription: ['发条留言，或把要分享的资料放进来。', 'Write a note or add something to share.'],
+      entryCount: ['条分享', 'shares'],
+      allEntries: ['查看全部', 'View all'],
+      attachmentsOnly: ['只看附件', 'Attachments only'],
+      searchItems: ['搜索名称或说明', 'Search names or descriptions'],
+      listError: ['读不到列表。', 'Could not load the list.'],
+      noMatches: ['没有匹配项。', 'No items match.'],
+      noSkills: ['本机没有可分享的技能。', 'No skills are available to share.'],
+      noLocalPlugins: ['本机没有可整包分享的插件。', 'No local plugin archives are available to share.'],
+      noPluginManager: ['这台电脑的 DSH 没有插件管理服务。', 'Plugin management is unavailable on this computer.'],
+      noPortablePlugins: ['本机没有可打成便携包的插件。', 'No plugins can be packaged as portable here.'],
+      pluginDisabled: ['已停用', 'Disabled'],
+      generatePack: ['生成插件码', 'Generate plugin code'],
+      copyPack: ['复制插件码', 'Copy plugin code'],
+      packHint: ['选择插件生成插件码，可复制或添加到草稿。', 'Select plugins to generate a code you can copy or add to the draft.'],
+      packError: ['插件码操作失败。', 'Could not process the plugin code.'],
+      pluginCode: ['插件码', 'Plugin code'],
+      installPack: ['安装插件码', 'Install from code'],
+    })
+
+    const INBOX_LABELS = dictionaries({
+      title: ['电脑收件箱', 'Computer inbox'],
+      source: ['本机和配对设备的分享', 'Shares from this computer and paired devices'],
+      hint: ['在手机端邻座选这台电脑，再选电脑收件箱发送。', 'In NextSeat on your phone, select this computer and choose its inbox.'],
+      loading: ['读取收件中…', 'Loading the inbox…'],
+      loadError: ['读不到电脑收件箱。', 'Could not load the computer inbox.'],
+      authRequired: ['连接未获授权，请重新登录或连接这台电脑。', 'Access denied. Sign in or reconnect to this computer.'],
+      empty: ['收件箱还是空的', 'The inbox is empty'],
+      uploadTooLarge: ['文件超过 2 GiB 上限', 'The file exceeds the 2 GiB limit'],
+      uploadFull: ['收件箱已满', 'The inbox is full'],
+      uploadError: ['上传失败', 'Upload failed'],
+      uploadInterrupted: ['上传中断', 'Upload interrupted'],
+      uploadSaving: ['正在保存到收件箱…', 'Saving to the inbox…'],
+      savingRoom: ['正在保存到房间…', 'Saving to the room…'],
+      uploaded: ['已发到收件箱', 'Sent to the inbox'],
+      uploadedRoom: ['已发到房间', 'Sent to the room'],
+      share: ['分享', 'Share'],
+      file: ['文件', 'File'],
+      skill: ['技能包', 'Skill archive'],
+      plugin: ['本地插件包', 'Local plugin archive'],
+      pack: ['插件码', 'Plugin code'],
+      card: ['提示词', 'Prompt'],
+      note: ['留言', 'Note'],
+      device: ['配对设备', 'Paired device'],
+      author: ['作者', 'Author'],
+      saveFile: ['保存文件', 'Save file'],
+      saveSkill: ['保存技能包', 'Save skill archive'],
+      savePlugin: ['保存插件包', 'Save plugin archive'],
+      view: ['查看全文', 'View full content'],
+      hide: ['收起内容', 'Collapse content'],
+      reading: ['读取全文中…', 'Loading the full content…'],
+      readError: ['读不到全文', 'Could not load the full content'],
+      missing: ['这条分享已经不在收件箱里', 'This share is no longer in the inbox'],
+      copy: ['复制全文', 'Copy full content'],
+      copySuccess: ['已复制', 'Copied'],
+      copyError: ['复制失败，可以手动选中内容复制', 'Could not copy. Select the full content to copy it manually.'],
+      previewPack: ['预览本机安装', 'Preview local installation'],
+      previewPackError: ['读不到安装预览', 'Could not load the installation preview'],
+      previewPackEmpty: ['插件码里没有可预览的项目。', 'This plugin code has no items to preview.'],
+      import: ['导入提示词库', 'Import into prompt library'],
+      imported: ['已导入提示词库', 'Imported into the prompt library'],
+      duplicate: ['这张已经导入过了', 'This prompt has already been imported'],
+      importError: ['导入失败', 'Import failed'],
+      remove: ['删除', 'Delete'],
+      removed: ['已删除', 'Deleted'],
+      removeError: ['删除失败', 'Delete failed'],
+      confirm: ['删除这条收件？', 'Delete this share?'],
+      confirmRemove: ['确认删除', 'Confirm delete'],
+      cancel: ['取消', 'Cancel'],
+    })
+
+    const INSTALL_LABELS = dictionaries({
+      title: ['安装请求', 'Install request'],
+      loadError: ['读不到安装请求，请刷新重试。', 'Could not load install requests. Refresh to try again.'],
+      authRequired: [INBOX_LABELS.zh.authRequired, INBOX_LABELS.en.authRequired],
+      pack: ['插件码', 'Plugin code'],
+      skill: ['技能包', 'Skill archive'],
+      plugin: ['本地插件包', 'Local plugin archive'],
+      target: ['安装到', 'Install on'],
+      computer: ['这台电脑', 'This computer'],
+      phone: ['手机', 'Phone'],
+      name: ['名称', 'Name'],
+      skillId: ['技能 ID', 'Skill ID'],
+      version: ['版本', 'Version'],
+      unspecifiedVersion: ['未指定', 'Unspecified'],
+      unpinnedVersion: ['未固定，安装时从源获取', 'Unpinned, resolved at install time'],
+      size: ['大小', 'Size'],
+      sha256: ['SHA-256', 'SHA-256'],
+      action: ['操作', 'Action'],
+      install: ['安装', 'Install'],
+      enable: ['启用', 'Enable'],
+      skip: ['跳过', 'Skip'],
+      'manual-update': ['需手动升级', 'Manual update required'],
+      changes: ['将执行的操作', 'Requested changes'],
+      pending: ['待确认', 'Awaiting confirmation'],
+      running: ['安装中', 'Installing'],
+      succeeded: ['处理完成', 'Completed'],
+      failed: ['安装失败', 'Installation failed'],
+      rejected: ['已拒绝', 'Rejected'],
+      cancelled: ['已取消', 'Cancelled'],
+      approve: ['批准安装…', 'Approve install…'],
+      confirm: ['确认批准', 'Confirm approval'],
+      confirmHint: ['批准后，这台电脑将执行上面列出的安装或启用操作。', 'This computer will perform the install or enable actions above.'],
+      reject: ['拒绝', 'Reject'],
+      cancel: ['取消', 'Cancel'],
+      submitting: ['正在提交…', 'Submitting…'],
+      decisionError: ['提交决定失败，请刷新后重试。', 'Could not submit the decision. Refresh and try again.'],
+      requestExpired: ['这条请求已过期，请在手机上重新发起。', 'This request expired. Submit a new request from your phone.'],
+      anotherInstalling: ['另一条请求正在安装，完成后可再批准。', 'Another request is installing. You can approve this one when it finishes.'],
+      installed: ['已安装或启用', 'Installed or enabled'],
+      failedPackage: ['失败的项目', 'Failed package'],
+      restart: ['重启 DSH 后生效。', 'Restart DSH to apply the changes.'],
+    })
     const INBOX_KINDS = {
-      file: { icon: '▤', save: 'saveFile' },
-      skill: { icon: '⌘', save: 'saveSkill' },
-      plugin: { icon: '⚙', save: 'savePlugin' },
-      pack: { icon: '⊕', readable: true },
-      card: { icon: '✎', readable: true },
-      note: { icon: '“', readable: true },
+      file: { icon: 'file', save: 'saveFile' },
+      skill: { icon: 'skill', save: 'saveSkill' },
+      plugin: { icon: 'plugin', save: 'savePlugin' },
+      pack: { icon: 'pack', readable: true },
+      card: { icon: 'card', readable: true },
+      note: { readable: true },
     }
 
     /* ---------------------------------------------------------------- */
@@ -250,12 +275,15 @@ window.__ModuleLoader__.load({
       let res
       try {
         res = await fetch(API + path, Object.assign({}, opts, { headers }))
-      } catch {
-        throw new Error('连不上宿主进程，插件可能还没加载')
+      } catch (error) {
+        if (opts.signal?.aborted) throw error
+        throw new Error('host-unavailable')
       }
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || data.ok === false) {
-        throw Object.assign(new Error(data.detail || data.error || 'HTTP ' + res.status), { status: res.status })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || data?.ok !== true) {
+        throw Object.assign(new Error(data?.error || data?.detail || 'HTTP ' + res.status), {
+          status: res.status, code: data?.error, detail: data?.detail,
+        })
       }
       return data
     }
@@ -274,26 +302,27 @@ window.__ModuleLoader__.load({
       return { locale, t }
     }
 
-    function useFileUploads(path, { maxBytes = Infinity, tooLarge, errorText, interrupted, onSuccess, onError }) {
+    function useFileUploads({ onSuccess, onError }) {
       const [uploads, setUploads] = useState([])
-      const nextId = useRef(0)
-      const active = useRef(new Set())
+      const active = useRef(new Map())
 
       useEffect(() => () => {
-        for (const xhr of active.current) {
+        for (const xhr of active.current.values()) {
           xhr.onabort = null
           xhr.abort()
         }
         active.current.clear()
       }, [])
 
-      function uploadFiles(files) {
-        if (!files?.length) return
-        setUploads((current) => current.filter((item) => !item.error))
-        for (const file of Array.from(files)) {
-          const id = ++nextId.current
+      function uploadFiles(files, target) {
+        const { key, roomId, path, maxBytes, tooLarge, errorText, interrupted } = target
+        setUploads((current) => current.filter((item) => item.key !== key || !item.error))
+        for (const entry of files) {
+          const { id, file } = entry
+          if (active.current.has(id)) continue
           const error = file.size > maxBytes ? tooLarge : ''
-          setUploads((current) => [...current, { id, name: file.name, pct: 0, error }])
+          const upload = { id, key, roomId, name: file.name, pct: 0, error }
+          setUploads((current) => [...current, upload])
           if (error) continue
 
           function update(fields) {
@@ -301,14 +330,13 @@ window.__ModuleLoader__.load({
           }
 
           const xhr = new XMLHttpRequest()
+          const query = new URLSearchParams({ name: file.name })
+          if (roomId) query.set('roomId', roomId)
           function fail(message) {
-            active.current.delete(xhr)
+            active.current.delete(id)
             update({ error: message })
-            onError?.(message)
+            onError(message, upload)
           }
-          xhr.open('POST', API + path + '?name=' + encodeURIComponent(file.name))
-          xhr.setRequestHeader('x-dsh-nearby', '1')
-          xhr.setRequestHeader('content-type', 'application/octet-stream')
           xhr.upload.onprogress = (event) => {
             const total = event.lengthComputable ? event.total : file.size
             if (total > 0) update({ pct: Math.min(100, Math.floor(event.loaded / total * 100)) })
@@ -322,16 +350,19 @@ window.__ModuleLoader__.load({
               // A proxy may return an error page instead of JSON.
             }
             if (xhr.status < 200 || xhr.status >= 300 || data?.ok !== true) {
-              fail(errorText(data?.detail || data?.error, xhr.status))
+              fail(errorText(data?.error || data?.detail, xhr.status))
               return
             }
-            active.current.delete(xhr)
+            active.current.delete(id)
             setUploads((current) => current.filter((item) => item.id !== id))
-            onSuccess(file)
+            onSuccess(entry, upload)
           }
           xhr.onerror = xhr.onabort = () => fail(interrupted)
-          active.current.add(xhr)
+          active.current.set(id, xhr)
           try {
+            xhr.open('POST', API + path + '?' + query)
+            xhr.setRequestHeader('x-dsh-nearby', '1')
+            xhr.setRequestHeader('content-type', 'application/octet-stream')
             xhr.send(file)
           } catch {
             fail(interrupted)
@@ -369,252 +400,261 @@ window.__ModuleLoader__.load({
       return (i === 0 ? v : v.toFixed(v >= 10 ? 0 : 1)) + ' ' + units[i]
     }
 
-    function fmtLeft(ms) {
-      if (!ms || ms <= 0) return '已到时间'
-      const m = Math.floor(ms / 60000)
-      const s = Math.floor((ms % 60000) / 1000)
-      if (m >= 60) return Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分'
-      if (m > 0) return m + ' 分 ' + s + ' 秒'
-      return s + ' 秒'
+    function fmtLeft(ms, t, withSeconds = true) {
+      if (!(ms > 0)) return t('timeExpired')
+      const minutes = Math.floor(ms / 60000)
+      const seconds = Math.floor(ms % 60000 / 1000)
+      const hours = Math.floor(minutes / 60)
+      const units = []
+      if (hours) units.push(hours + ' ' + t('hour'))
+      if (minutes % 60 || !withSeconds && !hours) units.push(minutes % 60 + ' ' + t('minute'))
+      if (withSeconds && !hours) units.push(seconds + ' ' + t('second'))
+      return units.join(' ')
     }
 
-    function fmtTime(ms) {
-      const d = new Date(ms)
-      return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2)
-    }
-
-    function copyText(text) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        return navigator.clipboard.writeText(text)
+    async function copyText(text, root) {
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text)
+          return
+        } catch {
+          // Try selection-based copy on LAN HTTP pages and restricted WebViews.
+        }
       }
-      return Promise.reject(new Error('no-clipboard'))
+      const originalFocus = document.activeElement
+      const field = document.createElement('textarea')
+      field.className = 'dn-copy-buffer'
+      field.readOnly = true
+      field.value = text
+      const container = root.querySelector('dialog[open] .dn-dialog-body') || root
+      container.append(field)
+      try {
+        field.select()
+        if (!document.execCommand('copy')) throw new Error('no-clipboard')
+      } finally {
+        field.remove()
+        originalFocus?.focus({ preventScroll: true })
+      }
     }
 
     const CSS = `
       .dn-root {
-        height: 100%; overflow: auto; color: var(--dsw-alias-label-primary);
-        background: var(--dsw-alias-bg-base);
-        font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        flex: 1; min-height: 0; min-width: 0; overflow: hidden; position: relative;
+        container-type: inline-size; color: var(--dsw-alias-label-primary);
+        background: var(--dsw-alias-bg-base); font-size: 14px; line-height: 1.5;
+        --dn-gutter: clamp(16px, 4cqi, 36px);
       }
-      .dn-page { max-width: 780px; margin: 0 auto; padding: 30px 26px 64px; }
-      .dn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-      .dn-title { font-size: 21px; font-weight: 650; letter-spacing: .01em; margin: 0; }
-      .dn-sub { color: var(--dsw-alias-label-secondary); font-size: 13px; margin: 5px 0 0; }
-      .dn-badge {
-        flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
-        color: var(--dsw-alias-label-secondary); border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: 99px; padding: 3px 10px; white-space: nowrap;
+      .dn-root *, .dn-root *::before, .dn-root *::after { box-sizing: border-box; }
+      .dn-root [hidden] { display: none !important; }
+      .dn-shell {
+        display: grid; grid-template-columns: clamp(172px, 23%, 224px) minmax(0, 1fr);
+        height: 100%; padding-top: var(--dsh-frame-top-clearance, 0px);
       }
-      .dn-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-success-primary); }
+      .dn-rail {
+        display: flex; flex-direction: column; gap: 18px; padding: 18px 12px 14px;
+        background: var(--dsw-alias-bg-layer-1); border-inline-end: 1px solid var(--dsw-alias-border-l2);
+      }
+      .dn-device, .dn-nav-btn, .dn-rail-action { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .dn-device { padding: 3px 8px; }
+      .dn-destinations { display: grid; gap: 4px; min-width: 0; }
+      .dn-nav-btn, .dn-rail-action {
+        text-align: start; width: 100%; padding: 8px; border: 1px solid transparent;
+        border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer;
+      }
+      .dn-nav-btn:hover, .dn-rail-action:hover, .dn-option:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-nav-btn[aria-current=page] {
+        background: var(--dsw-alias-interactive-bg-active); border-color: var(--dsw-alias-border-l2);
+      }
+      .dn-nav-copy, .dn-copy { display: grid; gap: 1px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .dn-nav-copy strong, .dn-nav-copy small {
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .dn-root small, .dn-meta { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      .dn-rail-action { margin-top: auto; font-size: 13px; }
+      .dn-icon { flex: none; vertical-align: middle; }
+      .dn-mark, .dn-avatar {
+        flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px;
+        background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
+      }
+      .dn-mark.muted { background: transparent; color: var(--dsw-alias-label-secondary); }
+      .dn-avatar { width: 32px; height: 32px; border-radius: 50%; font-size: 13px; font-weight: 650; }
+      .dn-avatar.mine { background: var(--dsw-alias-interactive-bg-active); }
+      .dn-count, .dn-badge {
+        display: inline-flex; align-items: center; min-height: 22px; padding: 0 7px; border-radius: 7px;
+        background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px;
+      }
+      .dn-count { color: var(--dsw-alias-label-primary); }
+      .dn-main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+      .dn-header { border-bottom: 1px solid var(--dsw-alias-border-l2); }
+      .dn-inner { width: 100%; max-width: 872px; margin-inline: auto; padding-inline: var(--dn-gutter); }
+      .dn-context {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 10px 16px; min-height: 91px; padding-block: 14px;
+      }
+      .dn-context-copy { display: grid; gap: 4px; min-width: 0; }
+      .dn-heading { margin: 0; font-size: clamp(19px, 3.2cqi, 26px); line-height: 1.15; overflow-wrap: anywhere; }
+      .dn-context-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+      .dn-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--dsw-alias-state-success-primary); }
       .dn-dot.off { background: var(--dsw-alias-state-idle-primary); }
-
-      .dn-card {
-        background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: 14px; padding: 20px; margin-top: 16px;
+      .dn-stream { overflow: auto; min-height: 0; overscroll-behavior: contain; scrollbar-gutter: stable; }
+      .dn-stream-body { padding-block: 16px 22px; min-height: 100%; display: flex; flex-direction: column; gap: 12px; }
+      .dn-stream-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+      .dn-day { display: block; margin: 8px 0 3px; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; }
+      .dn-empty {
+        display: grid; justify-items: center; align-content: center; gap: 8px; flex: 1;
+        margin-block: 24px; text-align: center; color: var(--dsw-alias-label-secondary);
       }
-      .dn-card.flat { background: transparent; border-style: dashed; }
-      .dn-h2 { font-size: 13px; font-weight: 600; margin: 0 0 4px; letter-spacing: .02em; }
-      .dn-hint { color: var(--dsw-alias-label-secondary); font-size: 12.5px; margin: 0 0 14px; }
-      .dn-peers { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-      .dn-peer { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }
-      .dn-skills { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow: auto; }
-      .dn-skill { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }
-      .dn-skill-main { min-width: 0; flex: 1; }
-      .dn-plug { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; }
-      .dn-plug.pick { border-color: var(--dsw-alias-brand-primary); }
-      .dn-plug input { margin-top: 3px; accent-color: var(--dsw-alias-brand-primary); }
-      .dn-plug-main { min-width: 0; flex: 1; }
-      .dn-code {
-        font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-        font-size: 11.5px; line-height: 1.5; color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: 8px; padding: 8px 10px; margin-top: 10px;
-        max-height: 110px; overflow: auto; word-break: break-all; white-space: pre-wrap;
+      .dn-empty > .dn-mark { width: 48px; height: 48px; border-radius: 13px; margin-bottom: 4px; }
+      .dn-empty h2 { margin: 0; color: var(--dsw-alias-label-primary); font-size: 17px; }
+      .dn-empty p { margin: 0; max-width: 350px; }
+      .dn-empty .dn-acts { justify-content: center; margin-top: 6px; }
+      .dn-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+      .dn-entry-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; margin: 0 0 5px; }
+      .dn-note { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .dn-snippet, .dn-desc { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+      .dn-snippet { white-space: pre-wrap; margin: 8px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .dn-attachment { padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-layer-1); }
+      .dn-attachment-top { display: flex; align-items: center; gap: 9px; }
+      .dn-attachment-title { margin: 0; font-size: 14px; line-height: 1.35; }
+      .dn-attachment-controls { margin-top: 8px; }
+      .dn-attachment-top + .dn-attachment-controls { margin-top: 9px; }
+      .dn-inbox-content, .dn-code {
+        margin: 8px 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap;
+        overflow-wrap: anywhere; font-size: 12px; color: var(--dsw-alias-label-primary);
+        background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px;
       }
-      .dn-pack-rows { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow: auto; }
-      .dn-pack-row { display: flex; gap: 8px; justify-content: space-between; font-size: 12.5px; }
-
-      .dn-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-      .dn-check {
-        display: flex; align-items: center; gap: 8px; margin-top: 12px;
-        font-size: 13px; color: var(--dsw-alias-label-secondary); cursor: pointer;
-      }
-      .dn-check input { accent-color: var(--dsw-alias-brand-primary); }
-
-      .dn-field { flex: 1; min-width: 150px; }
-      .dn-label { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); margin-bottom: 5px; }
-      .dn-input, .dn-select, .dn-textarea {
-        width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; color: var(--dsw-alias-label-primary);
-        background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: 9px; padding: 9px 11px; outline: none;
-      }
-      .dn-input:focus, .dn-select:focus, .dn-textarea:focus { border-color: var(--dsw-alias-brand-primary); }
-      .dn-textarea { min-height: 92px; resize: vertical; line-height: 1.55; }
-
-      .dn-btn {
-        font: inherit; font-size: 13.5px; font-weight: 600; border-radius: 9px; padding: 9px 16px;
-        cursor: pointer; border: 1px solid transparent; white-space: nowrap;
-      }
-      .dn-btn.primary { background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); }
-      .dn-btn.ghost { background: transparent; color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l2); }
-      .dn-btn.small { font-size: 12.5px; padding: 5px 10px; }
-      .dn-btn:disabled { opacity: .45; cursor: default; }
-      .dn-btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
-      .dn-btn.ghost:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
-
-      .dn-code {
-        font: 700 46px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .08em;
-        margin: 2px 0 4px;
-      }
-      .dn-codewrap { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap; }
-      .dn-codewrap .dn-left { flex: 1; min-width: 210px; }
-      .dn-codewrap .dn-right { flex: none; }
-
-      .dn-qr {
-        width: 168px; height: 168px; padding: 8px; background: #fff; border-radius: 12px;
-        border: 1px solid var(--dsw-alias-border-l1); cursor: zoom-in; display: block;
-      }
-      .dn-qr.big { width: 300px; height: 300px; cursor: zoom-out; }
-      .dn-qrtip { font-size: 11.5px; color: var(--dsw-alias-label-secondary); text-align: center; margin-top: 7px; }
-
-      .dn-urls { display: grid; gap: 7px; margin-top: 12px; }
-      .dn-url {
-        display: flex; align-items: center; gap: 10px; border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: 9px; padding: 8px 10px; background: var(--dsw-alias-bg-base);
-      }
-      .dn-url code {
-        flex: 1; min-width: 0; font-size: 12px; font-family: ui-monospace, Menlo, monospace;
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .dn-iface { font-size: 11px; color: var(--dsw-alias-label-secondary); flex: none; }
-
-      .dn-warn {
-        margin-top: 10px; font-size: 12.5px; color: var(--dsw-alias-state-warn-primary);
-        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
-        border-radius: 9px; padding: 9px 11px;
-      }
-
-      .dn-chips { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 4px; }
-      .dn-chip {
-        display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: 99px; padding: 3px 10px;
-      }
-      .dn-chip .dn-dot { width: 5px; height: 5px; }
-
-      .dn-feed { display: grid; gap: 0; margin-top: 6px; }
-      .dn-item { display: flex; gap: 12px; padding: 13px 0; border-top: 1px solid var(--dsw-alias-border-l1); }
-      .dn-item:first-child { border-top: 0; }
-      .dn-ico {
-        flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
-        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 11%, transparent);
-        color: var(--dsw-alias-brand-primary); font-size: 15px;
-      }
-      .dn-item.host .dn-ico {
-        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 13%, transparent);
-        color: var(--dsw-alias-state-warn-primary);
-      }
-      .dn-bd { flex: 1; min-width: 0; }
-      .dn-t1 { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
-      .dn-item.note .dn-t1 { font-weight: 500; white-space: pre-wrap; }
-      .dn-item.note .dn-ico {
-        background: color-mix(in srgb, var(--dsw-alias-label-secondary) 10%, transparent);
-        color: var(--dsw-alias-label-secondary);
-      }
-      .dn-noteform { display: flex; gap: 8px; margin: 12px 0 2px; }
-      .dn-noteform .dn-input { flex: 1; min-width: 0; }
-      .dn-meta { font-size: 11.5px; color: var(--dsw-alias-label-secondary); margin-top: 2px; overflow-wrap: anywhere; }
-      .dn-meta b { font-weight: 600; color: var(--dsw-alias-label-primary); }
-      .dn-prev {
-        font-size: 12.5px; color: var(--dsw-alias-label-secondary); margin-top: 6px;
-        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-      }
-      .dn-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
-      .dn-tag {
-        font-size: 11px; color: var(--dsw-alias-label-secondary); border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: 99px; padding: 0 7px;
-      }
-      .dn-acts { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; }
-      .dn-empty { color: var(--dsw-alias-label-secondary); font-size: 13px; text-align: center; padding: 22px 0 8px; }
-      .dn-inbox-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
-      .dn-inbox-head > div { min-width: 0; }
-      .dn-inbox-head .dn-hint { margin: 0; }
-      .dn-inbox-head .dn-acts { margin-top: 0; }
-      .dn-inbox-main { margin-top: 8px; }
-      .dn-inbox-upload-hint { margin: 6px 0 0; }
-      .dn-install-title { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+      .dn-tags, .dn-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+      .dn-tags { margin-top: 7px; }
       .dn-install-details {
-        display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px;
-        margin: 7px 0; font-size: 12.5px;
+        display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 3px 12px;
+        margin: 8px 0 0; font-size: 12px; overflow-wrap: anywhere;
       }
       .dn-install-details dt { color: var(--dsw-alias-label-secondary); }
-      .dn-install-details dd { margin: 0; overflow-wrap: anywhere; }
-      .dn-install-description { margin: 7px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-      .dn-install-rows { list-style: none; margin: 7px 0; padding: 0; }
-      .dn-install-rows li { padding: 7px 0; border-top: 1px solid var(--dsw-alias-border-l1); }
-      .dn-install-rows code { overflow-wrap: anywhere; }
-      .dn-install .dn-warn, .dn-install .dn-error { overflow-wrap: anywhere; }
-      .dn-install .dn-reject { color: var(--dsw-alias-state-error-primary); }
-      .dn-inbox-content {
-        margin: 8px 0 0; padding: 10px 12px; max-height: 280px; overflow: auto;
-        white-space: pre-wrap; overflow-wrap: anywhere; font: inherit;
-        background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l1); border-radius: 9px;
+      .dn-install-details dd { margin: 0; }
+      .dn-plan { list-style: none; margin: 8px 0 0; padding: 0; overflow-wrap: anywhere; }
+      .dn-plan li { padding: 6px 0; border-top: 1px solid var(--dsw-alias-border-l1); }
+      .dn-install-state[data-status=pending] { color: var(--dsw-alias-label-primary); }
+      .dn-install-state[data-status=failed] { color: var(--dsw-alias-state-error-primary); }
+      .dn-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px;
+        padding: 6px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px;
+        background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary);
+        font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; text-decoration: none;
       }
-      .dn-inbox-content code { font-family: var(--dsw-alias-font-mono, ui-monospace, Menlo, monospace); }
-      .dn-inbox .dn-btn { text-decoration: none; }
-      .dn-inbox .dn-t1 { margin: 0; }
-      .dn-inbox .dn-remove { color: var(--dsw-alias-state-error-primary); }
-      .dn-inbox .dn-pack-row { overflow-wrap: anywhere; }
-
-      .dn-principles { display: grid; gap: 10px; margin-top: 14px; }
-      .dn-principle { display: flex; gap: 10px; font-size: 13px; color: var(--dsw-alias-label-secondary); }
-      .dn-principle b { color: var(--dsw-alias-label-primary); font-weight: 600; }
-      .dn-num {
-        flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
-        font-size: 11px; border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary);
+      .dn-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-btn.primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
+      .dn-btn.primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
+      .dn-btn.small { min-height: 31px; padding: 4px 9px; font-size: 12px; }
+      .dn-btn.naked { border-color: transparent; background: transparent; }
+      .dn-btn.danger { color: var(--dsw-alias-state-error-primary); }
+      .dn-btn.icon { min-width: 36px; padding-inline: 8px; }
+      .dn-btn:disabled { opacity: .52; cursor: default; }
+      .dn-root :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
       }
-
-      .dn-path {
-        font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--dsw-alias-label-secondary);
-        overflow-wrap: anywhere; margin-top: 12px;
+      .dn-input, .dn-select, .dn-textarea {
+        display: block; min-width: 0; width: 100%; padding: 7px 9px; border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit;
       }
+      .dn-textarea { resize: vertical; }
+      .dn-label { display: grid; gap: 5px; margin: 0; color: var(--dsw-alias-label-secondary); font-size: 13px; }
+      .dn-label > :is(input, select, textarea) { color: var(--dsw-alias-label-primary); }
+      .dn-label-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .dn-compose-shell { border-top: 1px solid var(--dsw-alias-border-l2); }
+      .dn-composer { padding-block: 10px 14px; display: grid; gap: 7px; }
+      .dn-audience { display: flex; align-items: center; gap: 6px; }
+      .dn-compose-line {
+        display: flex; align-items: end; gap: 6px; padding: 5px; border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 12px; background: var(--dsw-alias-bg-layer-1);
+      }
+      .dn-compose-line:focus-within { border-color: var(--dsw-alias-border-selected); }
+      .dn-compose-input {
+        flex: 1; min-width: 0; min-height: 36px; max-height: 104px; padding: 7px 8px;
+        border: 0; background: transparent; color: inherit; font: inherit; resize: none; field-sizing: content;
+      }
+      .dn-compose-input:focus-visible { outline-offset: -2px; border-radius: 7px; }
+      .dn-draft-files { display: flex; flex-wrap: wrap; gap: 6px; max-height: 88px; overflow: auto; }
+      .dn-draft-file {
+        display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: 6px;
+        padding-inline-start: 8px; background: var(--dsw-alias-bg-layer-2); border-radius: 8px;
+      }
+      .dn-draft-file :is(span, .dn-pill-edit) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dn-pill-edit { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; }
+      .dn-warn, .dn-status { border-radius: 8px; padding: 7px 10px; overflow-wrap: anywhere; }
+      .dn-warn { color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-2); }
+      .dn-status { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); }
+      .dn-warn > .dn-acts, .dn-status > .dn-acts { margin-top: 7px; }
+      .dn-upload { display: grid; gap: 5px; max-height: 96px; overflow: auto; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+      .dn-line { overflow-wrap: anywhere; }
+      .dn-line[role=alert] { color: var(--dsw-alias-state-error-primary); }
+      .dn-bar { height: 4px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); }
+      .dn-bar i { display: block; height: 100%; border-radius: inherit; background: var(--dsw-alias-brand-primary); }
       .dn-toast {
-        position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
-        background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary);
-        border: 1px solid var(--dsw-alias-border-l2); border-radius: 99px; padding: 8px 16px;
-        font-size: 13px; z-index: 40; box-shadow: 0 8px 30px rgba(0,0,0,.18); max-width: 80vw;
-        overflow-wrap: anywhere;
+        position: absolute; z-index: 2; inset-inline-end: 14px; inset-block-start: calc(var(--dsh-frame-top-clearance, 0px) + 8px);
+        width: max-content; max-width: calc(100% - 28px); padding: 9px 14px; border-radius: 10px;
+        border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-overlay); overflow-wrap: anywhere;
       }
-      .dn-toast.err { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
-      .dn-spin { font-size: 13px; color: var(--dsw-alias-label-secondary); }
-      .dn-error { color: var(--dsw-alias-state-error-primary); font-size: 13px; }
-      .dn-upload { margin-top: 10px; display: grid; gap: 8px; }
-      .dn-upload .dn-line { font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
-      .dn-bar { height: 4px; border-radius: 3px; background: var(--dsw-alias-border-l1); overflow: hidden; margin-top: 4px; }
-      .dn-bar > i { display: block; height: 100%; background: var(--dsw-alias-brand-primary); transition: width .15s; }
-
-      @media (max-width: 520px) {
-        .dn-page { padding: 16px 12px 40px; }
-        .dn-card { padding: 12px; }
-        .dn-head { flex-wrap: wrap; gap: 8px; }
-        .dn-badge { max-width: 100%; white-space: normal; }
-        .dn-btn { box-sizing: border-box; max-width: 100%; white-space: normal; }
-        .dn-btn.small { min-height: 40px; }
-        .dn-acts > a.dn-btn { display: inline-flex; align-items: center; }
-        .dn-codewrap .dn-left { min-width: min(210px, 100%); }
-        .dn-codewrap .dn-right { width: min(100%, 318px); }
-        .dn-qr, .dn-qr.big { box-sizing: border-box; max-width: 100%; height: auto; aspect-ratio: 1; }
-        .dn-qrtip { text-align: left; }
-        .dn-urls { grid-template-columns: minmax(0, 1fr); }
-        .dn-url { flex-wrap: wrap; }
-        .dn-url code { flex-basis: calc(100% - 55px); }
-        .dn-field { min-width: min(150px, 100%); }
-        .dn-item { gap: 8px; }
+      .dn-dialog {
+        margin: auto; width: min(510px, calc(100vw - 28px)); max-height: min(680px, calc(100dvh - 32px));
+        padding: 0; overflow: auto; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-overlay);
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 15px;
+      }
+      .dn-dialog::backdrop { background: color-mix(in srgb, var(--dsw-alias-label-primary) 22%, transparent); }
+      .dn-dialog-head {
+        position: sticky; z-index: 1; top: 0; display: flex; align-items: center; justify-content: space-between;
+        gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--dsw-alias-border-l2); background: inherit;
+      }
+      .dn-dialog-head h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+      .dn-dialog-body, .dn-form { display: grid; gap: 11px; }
+      .dn-dialog-body { padding: 14px 16px 16px; }
+      .dn-dialog-body p, .dn-dialog-body h3 { margin: 0; }
+      .dn-dialog-body h3 { font-size: 14px; }
+      .dn-form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+      .dn-option {
+        width: 100%; min-width: 0; display: flex; align-items: center; gap: 9px; margin: 0; padding: 7px 8px;
+        text-align: start; font: inherit; color: inherit; background: transparent; cursor: pointer;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px;
+      }
+      .dn-option.aux { cursor: default; }
+      .dn-option.aux:hover { background: transparent; }
+      .dn-section-list { display: grid; gap: 6px; }
+      .dn-check { display: flex; gap: 7px; align-items: start; cursor: pointer; }
+      .dn-check input, .dn-option input { flex: none; accent-color: var(--dsw-alias-brand-primary); }
+      .dn-qr-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+      .dn-room-code { display: block; font-size: 29px; font-weight: 650; letter-spacing: .13em; }
+      .dn-qr { display: block; width: 108px; height: 108px; border-radius: 4px; }
+      .dn-qr.big { width: min(56vw, 220px); height: auto; }
+      .dn-link-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      .dn-link-row input { flex: 1 1 150px; font-size: 12px; }
+      .dn-relay { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 8px; }
+      .dn-relay summary { cursor: pointer; padding: 4px 0; }
+      .dn-relay > div { display: grid; gap: 7px; margin-top: 7px; }
+      .dn-path { font-size: 12px; overflow-wrap: anywhere; }
+      .dn-copy-buffer { position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none; }
+      @container (max-width: 650px) {
+        .dn-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+        .dn-rail {
+          display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 6px var(--dn-gutter);
+          border-inline-end: 0; border-bottom: 1px solid var(--dsw-alias-border-l2);
+        }
+        .dn-device { display: none; }
+        .dn-destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .dn-nav-btn { gap: 4px; padding: 5px; }
+        .dn-nav-btn .dn-mark { width: 26px; height: 26px; }
+        .dn-rail-action { margin: 0; align-self: stretch; width: auto; }
+        .dn-context { min-height: 75px; padding-block: 10px; }
+      }
+      @container (max-width: 420px) {
+        .dn-root .dn-shell { --dn-gutter: 12px; }
+        .dn-nav-btn > .dn-mark { display: none; }
+        .dn-nav-copy small { font-size: 10px; }
+        .dn-rail-action { padding-inline: 5px; font-size: 12px; }
+        .dn-rail-action .dn-icon { display: none; }
+        .dn-entry { gap: 7px; }
+        .dn-avatar { width: 26px; height: 26px; }
+        .dn-compose-line .dn-btn { font-size: 12px; }
       }
     `
-
-    /* ---------------------------------------------------------------- */
-    /* panel                                                            */
-    /* ---------------------------------------------------------------- */
 
     function isRemoteClient() {
       try {
@@ -629,178 +669,183 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function inboxText(item) {
-      return item?.card?.body ?? item?.pack?.code ?? item?.text
+    const ICONS = {
+      room: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-4M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 3a4 4 0 0 1 0 8',
+      inbox: 'm4 4-2 9v6a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-6l-2-9ZM2 13h6l2 3h4l2-3h6',
+      desktop: 'M3 4h18v13H3zM12 17v4m-4 0h8',
+      join: 'M10 3H4v18h6m-2-9h14m-4-4 4 4-4 4',
+      file: 'M14 2H5v20h14V7zM14 2v6h5M8 12h8m-8 4h8',
+      card: 'M3 5h18v14H3zM7 9h7m-7 4h10',
+      skill: 'm12 2 9 5v10l-9 5-9-5V7zm0 10v10m9-15-9 5-9-5m5-2 9 5',
+      pack: 'M4 4h16v16H4zM8 9l-3 3 3 3m8-6 3 3-3 3m-3-7-2 10',
+      plugin: 'M10 2v5m4-5v5M7 7h10v4a5 5 0 0 1-10 0zM12 16v6',
+      lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+      invite: 'M15 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM20 8v8m-4-4h8',
+      plus: 'M12 5v14M5 12h14',
+      close: 'm6 6 12 12M18 6 6 18',
+      more: 'M5 12h.01M12 12h.01M19 12h.01',
+      send: 'M4 12h15m-6-6 6 6-6 6',
+      download: 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
+      refresh: 'M20 11a8 8 0 1 0-2 6m2-12v6h-6',
     }
 
-    function RemoteInbox({ say, copy, ...localeProps }) {
-      const { locale, t } = useLabels(localeProps, INBOX_LABELS)
-      const [open, setOpen] = useState(false)
-      const [items, setItems] = useState(null)
-      const [refreshing, setRefreshing] = useState(false)
-      const [loadError, setLoadError] = useState('')
-      const request = useRef(null)
-      const openRef = useRef(false)
-      const fileRef = useRef(null)
-      const headingId = useId()
-      const contentId = useId()
-      const uploadHintId = useId()
+    function Icon({ name, size = 18 }) {
+      return h('svg', {
+        className: 'dn-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: name === 'more' ? 3 : 1.65,
+        strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      }, h('path', { d: ICONS[name] }))
+    }
 
-      const refresh = useCallback(async () => {
-        if (request.current) return
+    function Mark({ name, muted = false }) {
+      return h('span', { className: 'dn-mark' + (muted ? ' muted' : '') }, h(Icon, { name }))
+    }
+
+    function Button({ variant = '', glyph, label, children, ...props }) {
+      const className = 'dn-btn ' + variant + (label ? ' icon' : '')
+      return h('button', { type: 'button', className, 'aria-label': label, title: label, ...props },
+        glyph ? h(Icon, { name: glyph, size: children ? 15 : 18 }) : null, children,
+      )
+    }
+
+    function Empty({ glyph, title, description, children }) {
+      return h('div', { className: 'dn-empty' },
+        h(Mark, { name: glyph }), h('h2', null, title),
+        description ? h('p', null, description) : null,
+        children ? h('div', { className: 'dn-acts' }, children) : null,
+      )
+    }
+
+    function usePoll(path, interval, enabled = true) {
+      const [data, setData] = useState(null)
+      const [error, setError] = useState(null)
+      const read = useRef(null)
+      const load = useCallback(async (replace) => {
+        if (!enabled || (read.current && !replace)) return
+        read.current?.abort()
         const controller = new AbortController()
-        request.current = controller
-        setRefreshing(true)
+        read.current = controller
         try {
-          const result = await call(INBOX, { signal: controller.signal })
+          const result = await call(path, { signal: controller.signal, cache: 'no-store' })
           if (controller.signal.aborted) return
-          if (!Array.isArray(result.items)) throw new Error('bad-response')
-          setItems(result.items)
-          setLoadError('')
+          if (result.ok !== true) throw new Error('bad-response')
+          setData(result)
+          setError(null)
         } catch (error) {
-          if (!controller.signal.aborted) setLoadError(isAccessDenied(error.status) ? 'authRequired' : 'loadError')
+          if (controller.signal.aborted) return
+          if (isAccessDenied(error.status)) setData(null)
+          setError(error)
         } finally {
-          if (!controller.signal.aborted) {
-            request.current = null
-            setRefreshing(false)
-          }
+          if (read.current === controller) read.current = null
         }
-      }, [])
+      }, [path, enabled])
 
       useEffect(() => {
-        if (!open) return
-        function refreshVisible() {
-          if (document.visibilityState !== 'hidden') refresh()
+        if (!enabled) return
+        function visible() {
+          if (document.visibilityState !== 'hidden') void load(false)
         }
-        refreshVisible()
-        const timer = setInterval(refreshVisible, 15000)
-        document.addEventListener('visibilitychange', refreshVisible)
+        visible()
+        const timer = setInterval(visible, interval)
+        document.addEventListener('visibilitychange', visible)
         return () => {
           clearInterval(timer)
-          document.removeEventListener('visibilitychange', refreshVisible)
-          request.current?.abort()
-          request.current = null
+          document.removeEventListener('visibilitychange', visible)
         }
-      }, [open, refresh])
+      }, [interval, enabled, load])
 
-      function invalidateRead() {
-        // A read started before a write can return a stale inbox snapshot.
-        request.current?.abort()
-        request.current = null
-        setRefreshing(false)
-      }
+      useEffect(() => () => {
+        read.current?.abort()
+        read.current = null
+      }, [path, enabled])
 
-      function removeFromList(id) {
-        invalidateRead()
-        setItems((previous) => previous.filter((item) => item.id !== id))
-      }
+      return { data, setData, error, refresh: () => load(true) }
+    }
 
-      function toggle(next) {
-        openRef.current = next
-        setOpen(next)
-      }
+    function Stamp({ at, locale }) {
+      if (!at) return null
+      const date = new Date(at)
+      return h('time', {
+        className: 'dn-meta', dateTime: date.toISOString(), title: date.toLocaleString(locale),
+      }, date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }))
+    }
 
-      const { uploads, uploadFiles } = useFileUploads(INBOX + '/upload', {
-        maxBytes: MAX_INBOX_UPLOAD_BYTES,
-        tooLarge: t('uploadTooLarge'),
-        errorText: (error, status) => {
-          if (isAccessDenied(status)) return t('authRequired')
-          if (status === 413 || error === 'too-large') return t('uploadTooLarge')
-          if (error === 'inbox-full') return t('uploadFull')
-          return t('uploadError')
-        },
-        interrupted: t('uploadInterrupted'),
-        onSuccess: (file) => {
-          say(t('uploaded') + ' · ' + file.name)
-          invalidateRead()
-          if (openRef.current) refresh()
-        },
-      })
-
-      return h(
-        'section',
-        { className: 'dn-card dn-inbox', 'aria-labelledby': headingId },
-        h(
-          'div',
-          { className: 'dn-inbox-head' },
-          h(
-            'div',
-            null,
-            h('h2', { className: 'dn-h2', id: headingId }, t('title'), open && items ? ' · ' + items.length : ''),
-            h('p', { className: 'dn-hint' }, t('hint')),
-          ),
-          h(
-            'div',
-            { className: 'dn-acts' },
-            open
-              ? h('button', { type: 'button', className: 'dn-btn ghost small', disabled: refreshing, onClick: refresh }, t('refresh'))
-              : null,
-            h('button', {
-              type: 'button',
-              className: 'dn-btn ' + (open ? 'ghost' : 'primary') + ' small',
-              'aria-expanded': open,
-              'aria-controls': contentId,
-              onClick: () => toggle(!open),
-            }, t(open ? 'close' : 'open')),
-            h('button', {
-              type: 'button', className: 'dn-btn ghost small', 'aria-describedby': uploadHintId,
-              onClick: () => fileRef.current?.click(),
-            }, t('upload')),
-            h('input', {
-              ref: fileRef, type: 'file', multiple: true, hidden: true,
-              onChange: (e) => {
-                uploadFiles(e.target.files)
-                e.target.value = ''
-              },
-            }),
-          ),
-        ),
-        h('p', { className: 'dn-hint dn-inbox-upload-hint', id: uploadHintId }, t('uploadHint')),
-        h(UploadProgress, { uploads, saving: t('uploadSaving') }),
-        h(
-          'div',
-          { className: 'dn-inbox-main', id: contentId, hidden: !open, 'aria-busy': refreshing },
-          open && loadError ? h('div', { className: 'dn-warn', role: 'status' }, t(loadError)) : null,
-          open && !items && !loadError ? h('div', { className: 'dn-empty', role: 'status' }, t('loading')) : null,
-          open && items?.length === 0 && !loadError ? h('div', { className: 'dn-empty' }, t('empty')) : null,
-          open && items?.length
-            ? h('div', { className: 'dn-feed' }, items.map((item) =>
-                h(RemoteInboxItem, { key: item.id, item, locale, t, say, copy, onRemoved: removeFromList }),
-              ))
-            : null,
+    function Entry({ at, author, own, locale, children, entryId, kind }) {
+      return h('article', { className: 'dn-entry', 'data-entry': entryId, 'data-kind': kind },
+        h('span', { className: 'dn-avatar' + (own ? ' mine' : ''), 'aria-hidden': true }, Array.from(author)[0]),
+        h('div', null,
+          h('div', { className: 'dn-entry-meta' }, h('strong', null, author), h(Stamp, { at, locale })),
+          children,
         ),
       )
     }
 
-    function RemoteInboxItem({ item, locale, t, say, copy, onRemoved }) {
+    function Attachment({ glyph, title, meta, badge, action, children }) {
+      return h('div', { className: 'dn-attachment' },
+        h('div', { className: 'dn-attachment-top' },
+          h(Mark, { name: glyph }),
+          h('div', { className: 'dn-copy' }, h('h3', { className: 'dn-attachment-title' }, title), h('small', null, meta)),
+          badge, action,
+        ),
+        children,
+      )
+    }
+
+    function PlanRows({ rows, t, label, showUnpinned }) {
+      return h('ul', { className: 'dn-plan', 'aria-label': label }, rows.map((row) =>
+        h('li', { key: row.name },
+          h('code', null, row.name),
+          h('div', { className: 'dn-meta' }, [
+            row.version || (showUnpinned ? t(row.action === 'install' ? 'unpinnedVersion' : 'unspecifiedVersion') : ''),
+            t(row.action, row.action), row.note,
+          ].filter(Boolean).join(' · ')),
+        ),
+      ))
+    }
+
+    function getText(item) {
+      return item?.card?.body ?? item?.pack?.code ?? item?.text
+    }
+
+    function ContentEntry({ item, roomId, isInbox, locale, t, labels, actions }) {
       const [details, setDetails] = useState(null)
       const [expanded, setExpanded] = useState(false)
-      const [confirm, setConfirm] = useState(false)
+      const [confirming, setConfirming] = useState(false)
       const [pending, setPending] = useState('')
       const [imported, setImported] = useState(false)
       const [packPreview, setPackPreview] = useState(null)
-      const titleId = useId()
+      const [error, setError] = useState('')
       const contentId = useId()
       const confirmId = useId()
       const kind = Object.hasOwn(INBOX_KINDS, item.kind) ? item.kind : 'share'
       const type = INBOX_KINDS[kind] || {}
-      const label = t(kind)
-      const title = item.title || item.name || label
-      const preview = item.preview || item.text
-      const card = details?.card
-      const pack = details?.pack
-      const text = inboxText(details)
-      const query = '?id=' + encodeURIComponent(item.id)
-      const date = item.at ? new Date(item.at).toLocaleString(locale, {
-        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-      }) : ''
+      const title = item.title || item.name || t(kind)
+      const own = item.dir === 'to-guests' || item.dir === 'from-host'
+      const author = own ? labels('me') : item.from || (isInbox ? t('device') : labels('guest'))
+      const base = isInbox ? INBOX : ''
+      const query = '?' + new URLSearchParams(isInbox ? { id: item.id } : { id: item.id, roomId })
+      const note = kind === 'note'
+      const preview = note ? item.text || item.preview : item.preview
+      const text = getText(details) ?? (note && !item.truncated ? preview : undefined)
+      const tags = details?.card?.tags ?? item.tags
 
-      function showError(error, fallback) {
-        if (error.message === 'not-found') {
-          onRemoved(item.id)
-          say(t('missing'), true)
-        } else {
-          say(t(fallback), true)
+      async function perform(which, fallback, run) {
+        setError('')
+        setPending(which)
+        try {
+          await run()
+        } catch (error) {
+          if (error.message === 'not-found') {
+            if (isInbox) actions.removeInbox(item.id)
+            actions.say(isInbox ? t('missing') : labels('missingRoomItem'), true)
+          } else if (error.message === 'room-changed') {
+            setError(labels('roomChanged'))
+            void actions.refreshRoom()
+          } else {
+            setError(isAccessDenied(error.status) ? t('authRequired') : error.detail || fallback)
+          }
+        } finally {
+          setPending('')
         }
       }
 
@@ -809,1626 +854,1115 @@ window.__ModuleLoader__.load({
           setExpanded(!expanded)
           return
         }
-        setPending('read')
-        try {
-          const result = await call(INBOX + '/item' + query)
-          if (typeof inboxText(result.item) !== 'string') throw new Error('bad-response')
+        await perform('read', t('readError'), async () => {
+          const result = await call(base + '/item' + query)
+          if (typeof getText(result.item) !== 'string') throw new Error('bad-response')
           setDetails(result.item)
           setExpanded(true)
-        } catch (error) {
-          showError(error, 'readError')
-        } finally {
-          setPending('')
-        }
+        })
       }
 
       async function importPrompt() {
-        setPending('import')
-        try {
-          const result = await call(INBOX + '/import', { method: 'POST', body: JSON.stringify({ id: item.id }) })
+        await perform('import', t('importError'), async () => {
+          const result = await post(base + '/import', isInbox ? { id: item.id } : { id: item.id, roomId })
           if (result.ok !== true) throw new Error('bad-response')
           setImported(true)
-          say(t(result.duplicate ? 'duplicate' : 'imported'))
-        } catch (error) {
-          showError(error, 'importError')
-        } finally {
-          setPending('')
-        }
+          actions.say(t(result.duplicate ? 'duplicate' : 'imported'))
+        })
       }
 
-      async function previewReceivedPack() {
-        setPending('preview-pack')
-        try {
-          const result = await call('/preview-plugins', { method: 'POST', body: JSON.stringify({ code: pack.code }) })
+      async function previewPack() {
+        const code = details?.pack?.code || item.pack?.code
+        if (!isInbox) {
+          actions.openPack(code, roomId)
+          return
+        }
+        await perform('pack', t('previewPackError'), async () => {
+          const result = await post('/preview-plugins', { code })
           if (!Array.isArray(result.rows)) throw new Error('bad-response')
           setPackPreview(result.rows)
-        } catch {
-          say(t('previewPackError'), true)
-        } finally {
-          setPending('')
-        }
+        })
       }
 
       async function remove() {
-        setPending('remove')
-        try {
-          const result = await call(INBOX + '/remove', { method: 'POST', body: JSON.stringify({ id: item.id }) })
+        await perform('remove', t('removeError'), async () => {
+          const result = await post(INBOX + '/remove', { id: item.id })
           if (result.ok !== true) throw new Error('bad-response')
-          onRemoved(item.id)
-          say(t('removed'))
-        } catch (error) {
-          showError(error, 'removeError')
-        } finally {
-          setPending('')
-        }
+          actions.removeInbox(item.id)
+          actions.say(t('removed'))
+        })
       }
 
-      const meta = [title === label ? '' : label, t('from') + ' ' + (item.from || t('device')), date]
-      if (type.save) meta.push(fmtSize(item.size))
-      return h(
-        'article',
-        { className: 'dn-item' + (kind === 'note' ? ' note' : ''), 'aria-labelledby': titleId },
-        h('div', { className: 'dn-ico', 'aria-hidden': true }, type.icon || '•'),
-        h(
-          'div',
-          { className: 'dn-bd' },
-          h('h3', { className: 'dn-t1', id: titleId }, title),
-          h('div', { className: 'dn-meta' }, meta.filter(Boolean).join(' · ')),
-          !expanded && preview ? h('div', { className: 'dn-prev' }, preview) : null,
-          h(
-            'div',
-            { className: 'dn-acts' },
-            type.save
-              ? h('a', {
-                  className: 'dn-btn primary small',
-                  href: API + INBOX + '/file' + query,
-                  download: item.name || '',
-                }, t(type.save))
-              : null,
-            type.readable
-              ? h('button', {
-                  type: 'button',
-                  className: 'dn-btn ghost small',
-                  disabled: !!pending,
-                  'aria-expanded': expanded,
-                  'aria-controls': contentId,
-                  onClick: toggleDetails,
-                }, t(pending === 'read' ? 'reading' : expanded ? 'hide' : 'view'))
-              : null,
-            kind === 'card'
-              ? h('button', {
-                  type: 'button',
-                  className: 'dn-btn ghost small',
-                  disabled: !!pending || imported,
-                  onClick: importPrompt,
-                }, t(imported ? 'imported' : 'import'))
-              : null,
-            h('button', {
-              type: 'button',
-              className: 'dn-btn ghost small',
-              disabled: !!pending,
-              'aria-expanded': confirm,
-              'aria-controls': confirmId,
-              onClick: () => setConfirm(!confirm),
-            }, t('remove')),
-          ),
-          h(
-            'div',
-            { id: confirmId, className: 'dn-warn', hidden: !confirm, role: 'group', 'aria-label': t('confirm') },
-            t('confirm'),
-            h(
-              'div',
-              { className: 'dn-acts' },
-              h('button', { type: 'button', className: 'dn-btn ghost small', disabled: !!pending, onClick: () => setConfirm(false) }, t('cancel')),
-              h('button', { type: 'button', className: 'dn-btn ghost small dn-remove', disabled: !!pending, onClick: remove }, t('confirmRemove')),
-            ),
-          ),
-          h(
-            'div',
-            { id: contentId, hidden: !expanded },
-            expanded ? h(
-              React.Fragment,
-              null,
-              card?.author ? h('div', { className: 'dn-meta' }, t('author') + ' ' + card.author) : null,
-              Array.isArray(card?.tags) && card.tags.length
-                ? h('div', { className: 'dn-tags' }, card.tags.map((tag, index) => h('span', { className: 'dn-tag', key: index }, tag)))
-                : null,
-              Array.isArray(pack?.names) && pack.names.length
-                ? h('div', { className: 'dn-meta' }, pack.names.join(' · '))
-                : null,
-              h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, pack ? h('code', null, text) : text),
-              h('div', { className: 'dn-acts' }, h('button', {
-                type: 'button',
-                className: 'dn-btn ghost small',
-                onClick: () => copy(text, null, { success: t('copySuccess'), error: t('copyError') }),
-              }, t('copy')),
-                 pack?.code ? h('button', {
-                   type: 'button', className: 'dn-btn ghost small', disabled: !!pending, onClick: previewReceivedPack,
-                 }, t('previewPack')) : null,
-               ),
-               packPreview ? h('div', { role: 'status' }, packPreview.length
-                 ? h('ul', { className: 'dn-pack-rows', 'aria-label': t('previewPack') }, packPreview.map((row) =>
-                     h('li', { className: 'dn-pack-row', key: row.name },
-                       row.name + (row.version ? '@' + row.version : '') + ' · ' + row.note,
-                     ),
-                   ))
-                 : t('previewPackEmpty')) : null,
-            ) : null,
-          ),
+      async function install(path) {
+        await perform('install', labels('installError'), async () => {
+          const result = await post(path, { id: item.id, roomId })
+          if (result.ok !== true) throw new Error('bad-response')
+          actions.say(labels(result.application === 'restart-required' ? 'installedRestart' : 'installed'))
+        })
+      }
+
+      const download = type.save ? h('a', {
+        className: 'dn-btn small', href: API + base + '/file' + query, download: item.name || '',
+      }, h(Icon, { name: 'download', size: 15 }), t(type.save)) : null
+      const copyFull = () => actions.copy(text, { success: t('copySuccess'), error: t('copyError') })
+      const more = h(Button, {
+        variant: 'small naked', disabled: !!pending, 'aria-expanded': expanded, 'aria-controls': contentId,
+        onClick: toggleDetails,
+      }, t(pending === 'read' ? 'reading' : expanded ? 'hide' : 'view'))
+      const removeButton = isInbox ? h(Button, {
+        variant: 'small naked', disabled: !!pending, 'aria-expanded': confirming, 'aria-controls': confirmId,
+        onClick: () => setConfirming(!confirming),
+      }, t('remove')) : null
+      const confirmRemoval = isInbox ? h('div', { id: confirmId, hidden: !confirming, className: 'dn-status dn-attachment-controls', role: 'group', 'aria-label': t('confirm') },
+        t('confirm'), h('div', { className: 'dn-acts' },
+          h(Button, { variant: 'small', disabled: !!pending, onClick: () => setConfirming(false) }, t('cancel')),
+          h(Button, { variant: 'small danger', disabled: !!pending, onClick: remove }, t('confirmRemove')),
         ),
+      ) : null
+      const extra = h('div', { id: contentId, hidden: !expanded }, expanded ? h(React.Fragment, null,
+        details?.card?.author ? h('div', { className: 'dn-meta' }, t('author') + ' ' + details.card.author) : null,
+        h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, kind === 'pack' ? h('code', null, text) : text),
+        h('div', { className: 'dn-acts' },
+          h(Button, { variant: 'small', onClick: copyFull }, t('copy')),
+          kind === 'pack' && details?.pack?.code && (isInbox || !item.pack?.code)
+            ? h(Button, { variant: 'small', disabled: !!pending, onClick: previewPack }, t('previewPack')) : null,
+        ),
+        packPreview ? packPreview.length
+          ? h(PlanRows, { rows: packPreview, label: t('previewPack'), t: actions.installLabels })
+          : h('div', { className: 'dn-meta', role: 'status' }, t('previewPackEmpty')) : null,
+      ) : null)
+      const errorNode = error ? h('p', { role: 'alert', className: 'dn-warn dn-attachment-controls' }, error) : null
+
+      return h(Entry, { at: item.at, author, own, locale, entryId: item.id, kind }, note
+        ? h(React.Fragment, null,
+            !expanded ? h('p', { className: 'dn-note' }, preview || t('note'), item.truncated && '…') : null,
+            h('div', { className: 'dn-acts' },
+              item.truncated ? more : h(Button, { variant: 'small naked', onClick: copyFull, disabled: typeof text !== 'string' }, t('copy')),
+              removeButton,
+            ),
+            extra, confirmRemoval, errorNode,
+          )
+        : h(Attachment, { glyph: type.icon || 'file', title, meta: [t(kind), type.save && fmtSize(item.size)].filter(Boolean).join(' · '), action: download },
+            !expanded && preview ? h('p', { className: 'dn-snippet' }, preview) : null,
+            tags?.length ? h('div', { className: 'dn-tags' }, tags.map((tag, index) => h('span', { className: 'dn-badge', key: index }, tag))) : null,
+            h('div', { className: 'dn-acts dn-attachment-controls' },
+              type.readable ? more : null,
+              kind === 'card' ? h(Button, {
+                variant: 'small', disabled: !!pending || imported, onClick: importPrompt,
+              }, t(imported ? 'imported' : 'import')) : null,
+              !isInbox && kind === 'file' ? h(Button, {
+                variant: 'small naked', onClick: () => actions.copy(item.sha256 ? 'sha256:' + item.sha256 : item.name),
+              }, labels('copyHash')) : null,
+              !isInbox && kind === 'pack' && item.pack?.code ? h(Button, {
+                variant: 'small', onClick: previewPack,
+              }, labels('previewInstall')) : null,
+              !isInbox && kind === 'plugin' ? h(Button, {
+                variant: 'small', disabled: !!pending, onClick: () => install('/install-local-plugin'),
+              }, labels('installLocal')) : null,
+              !isInbox && (kind === 'skill' || kind === 'file' && /\.zip$/i.test(item.name || '')) ? h(Button, {
+                variant: 'small', disabled: !!pending, onClick: () => install('/install-skill'),
+              }, labels('installSkill')) : null,
+              removeButton,
+            ),
+            extra, confirmRemoval, errorNode,
+          ),
       )
     }
 
-    function InstallRequests({ localeProps }) {
-      const { locale, t } = useLabels(localeProps, INSTALL_LABELS)
-      const [open, setOpen] = useState(false)
-      const [requests, setRequests] = useState(null)
-      const [refreshing, setRefreshing] = useState(false)
-      const [loadError, setLoadError] = useState('')
-      const [confirming, setConfirming] = useState('')
-      const [submitting, setSubmitting] = useState('')
-      const [decisionError, setDecisionError] = useState('')
-      const read = useRef(null)
-      const deciding = useRef(false)
-      const openRef = useRef(false)
-      const headingId = useId()
-      const contentId = useId()
-      const hasRunning = requests?.some((request) => request.status === 'running')
-      const pendingCount = requests?.filter((request) => request.status === 'pending').length || 0
-      const pollMs = hasRunning ? 2500 : 15000
-
-      const refresh = useCallback(async () => {
-        if (read.current) return
-        const controller = new AbortController()
-        read.current = controller
-        setRefreshing(true)
-        try {
-          const data = await call(INSTALL_REQUESTS, { signal: controller.signal, cache: 'no-store' })
-          if (controller.signal.aborted) return
-          if (data.ok !== true || !Array.isArray(data.requests)) throw new Error('bad-response')
-          setRequests(data.requests)
-          setLoadError('')
-        } catch (error) {
-          if (!controller.signal.aborted) setLoadError(isAccessDenied(error.status) ? 'authRequired' : 'loadError')
-        } finally {
-          if (read.current === controller) {
-            read.current = null
-            setRefreshing(false)
-          }
-        }
-      }, [])
-
-      useEffect(() => {
-        if (!open) return
-        openRef.current = true
-        function refreshVisible() {
-          if (document.visibilityState !== 'hidden') refresh()
-        }
-        refreshVisible()
-        document.addEventListener('visibilitychange', refreshVisible)
-        return () => {
-          openRef.current = false
-          document.removeEventListener('visibilitychange', refreshVisible)
-          read.current?.abort()
-          read.current = null
-        }
-      }, [open, refresh])
-
-      useEffect(() => {
-        if (!open) return
-        const timer = setInterval(() => {
-          if (document.visibilityState !== 'hidden') refresh()
-        }, pollMs)
-        return () => clearInterval(timer)
-      }, [open, pollMs, refresh])
-
-      async function decide(id, approve) {
-        if (deciding.current) return
-        deciding.current = true
-        setSubmitting(id)
-        setDecisionError('')
-        try {
-          const data = await call(INSTALL_REQUESTS + '/decision', {
-            method: 'POST', body: JSON.stringify({ id, approve }),
-          })
-          if (data.ok !== true || data.request?.id !== id) throw new Error('bad-response')
-          setRequests((current) => current.map((request) => request.id === id ? data.request : request))
-          setConfirming('')
-        } catch (error) {
-          const errors = { 'install-expired': 'requestExpired', 'install-busy': 'anotherInstalling' }
-          if (isAccessDenied(error.status)) setDecisionError('authRequired')
-          else setDecisionError(Object.hasOwn(errors, error.message) ? errors[error.message] : 'decisionError')
-        } finally {
-          // A GET started before the decision may contain an older status.
-          read.current?.abort()
-          read.current = null
-          deciding.current = false
-          setSubmitting('')
-          if (openRef.current) refresh()
-          else setRefreshing(false)
-        }
-      }
-
-      function toggle() {
-        openRef.current = !open
-        setOpen(!open)
-        setConfirming('')
-      }
-
-      return h('section', { className: 'dn-card dn-inbox dn-install', 'aria-labelledby': headingId },
-        h('div', { className: 'dn-inbox-head' },
-          h('div', null,
-            h('h2', { className: 'dn-h2', id: headingId }, t('title'),
-              open && pendingCount ? ' · ' + pendingCount + ' ' + t('pending') : '',
-            ),
-            h('p', { className: 'dn-hint' }, t('hint')),
-          ),
-          h('div', { className: 'dn-acts' },
-            open ? h('button', { type: 'button', className: 'dn-btn ghost small', disabled: refreshing, onClick: refresh }, t('refresh')) : null,
-            h('button', {
-              type: 'button', className: 'dn-btn ' + (open ? 'ghost' : 'primary') + ' small',
-              'aria-expanded': open, 'aria-controls': contentId, onClick: toggle,
-            }, t(open ? 'close' : 'open')),
-          ),
-        ),
-        h('div', { className: 'dn-inbox-main', id: contentId, hidden: !open },
-          open && loadError ? h('div', { className: 'dn-warn', role: 'status' }, t(loadError)) : null,
-          open && decisionError && decisionError !== loadError ? h('div', { className: 'dn-warn', role: 'alert' }, t(decisionError)) : null,
-          open && !requests && !loadError ? h('div', { className: 'dn-empty', role: 'status' }, t('loading')) : null,
-          open && requests?.length === 0 && !loadError ? h('div', { className: 'dn-empty' }, t('empty')) : null,
-          open && requests?.length ? h('div', { className: 'dn-feed' }, requests.map((request) =>
-            h(InstallRequestItem, {
-              key: request.id, request, locale, t,
-              confirming: confirming === request.id,
-              submitting: submitting === request.id,
-              disabled: !!submitting || !!loadError,
-              hasRunning,
-              onConfirm: () => setConfirming(confirming === request.id ? '' : request.id),
-              decide: (approve) => decide(request.id, approve),
-            }),
-          )) : null,
-        ),
-      )
-    }
-
-    function InstallRequestItem({ request, locale, t, confirming, submitting, disabled, hasRunning, onConfirm, decide }) {
+    function InstallRequestItem({ request, locale, t, confirming, busy, hasRunning, onConfirm, decide, error }) {
       const { kind, title, status, from, target, createdAt, details = {}, result } = request
-      const titleId = useId()
       const confirmId = useId()
       const isPack = kind === 'pack'
-      const date = createdAt ? new Date(createdAt).toLocaleString(locale, {
-        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-      }) : ''
+      const statusLabel = t(status, status)
 
       function field(key, value) {
         if (value === undefined || value === null || value === '') return null
         return h(React.Fragment, { key }, h('dt', null, t(key, key)), h('dd', null, value))
       }
 
-      return h('article', { className: 'dn-item', 'aria-labelledby': titleId },
-        h('div', { className: 'dn-bd' },
-          h('div', { className: 'dn-install-title' },
-            h('h3', { className: 'dn-t1', id: titleId }, title || t(kind, kind)),
-            h('span', { className: 'dn-chip', role: 'status' }, t(status, status)),
+      return h(Entry, {
+        at: createdAt, author: from || t('phone'), locale, entryId: request.id, kind: 'install-request',
+      }, h(Attachment, {
+        glyph: INBOX_KINDS[kind]?.icon || 'skill', title: title || t(kind, kind),
+        meta: t('title') + ' · ' + t(kind, kind),
+        badge: h('span', { className: 'dn-badge dn-install-state', role: 'status', 'data-status': status }, statusLabel),
+      },
+        h('dl', { className: 'dn-install-details' },
+          field('target', target || t('computer')),
+          field('name', details.name !== title ? details.name : null),
+          field('skillId', kind === 'skill' && details.id !== title ? details.id : null),
+          field('version', isPack ? null : details.version || t('unspecifiedVersion')),
+          field('action', isPack ? null : t('install')),
+          field('size', typeof details.size === 'number' ? fmtSize(details.size) : null),
+          field('sha256', details.sha256 ? h('code', null, details.sha256) : null),
+        ),
+        details.description ? h('p', { className: 'dn-snippet' }, details.description) : null,
+        details.rows?.length ? h(PlanRows, { rows: details.rows, t, label: t('changes'), showUnpinned: true }) : null,
+        result ? h(React.Fragment, null,
+          h('dl', { className: 'dn-install-details' }, field('installed', result.installed), field('failedPackage', result.failed)),
+          result.error ? h('div', { className: 'dn-warn dn-attachment-controls' }, result.error) : null,
+          result.restart || result.application === 'restart-required'
+            ? h('div', { className: 'dn-status dn-attachment-controls' }, t('restart')) : null,
+        ) : null,
+        status === 'pending' ? h(React.Fragment, null,
+          h('div', { className: 'dn-acts dn-attachment-controls' },
+            h(Button, { variant: 'small', disabled: !!busy, onClick: () => decide(false) }, t('reject')),
+            h(Button, {
+              variant: 'primary small', disabled: !!busy || hasRunning, 'aria-expanded': confirming,
+              'aria-controls': confirmId, onClick: onConfirm,
+            }, busy === request.id ? t('submitting') : t('approve')),
           ),
-          h('div', { className: 'dn-meta' }, t(kind, kind)),
-          h('dl', { className: 'dn-install-details' },
-            field('from', from || t('phone')),
-            field('target', target || t('computer')),
-            field('created', date),
-            field('name', details.name !== title ? details.name : null),
-            field('skillId', kind === 'skill' && details.id !== title ? details.id : null),
-            field('version', isPack ? null : details.version || t('unspecifiedVersion')),
-            field('action', isPack ? null : t('install')),
-            field('size', typeof details.size === 'number' ? fmtSize(details.size) : null),
-            field('sha256', details.sha256 ? h('code', null, details.sha256) : null),
-          ),
-          details.description ? h('p', { className: 'dn-hint dn-install-description' }, details.description) : null,
-          details.rows?.length ? h('ul', { className: 'dn-install-rows', 'aria-label': t('changes') }, details.rows.map((row) =>
-            h('li', { key: row.name },
-              h('code', null, row.name),
-              h('div', { className: 'dn-meta' },
-                t('version'), ' ', row.version || t(row.action === 'install' ? 'unpinnedVersion' : 'unspecifiedVersion'),
-                ' · ', t(row.action, row.action),
-              ),
-              row.note ? h('div', { className: 'dn-meta' }, row.note) : null,
-            ),
-          )) : null,
-          result ? h('div', null,
-            h('dl', { className: 'dn-install-details' },
-              field('installed', result.installed), field('failedPackage', result.failed),
-            ),
-            result.error ? h('div', { className: 'dn-error' }, result.error) : null,
-            result.restart || result.application === 'restart-required' ? h('div', { className: 'dn-warn' }, t('restart')) : null,
-          ) : null,
-          status === 'pending' ? h('div', null,
+          h('div', { className: 'dn-status dn-attachment-controls', id: confirmId, hidden: !confirming },
+            t('confirmHint'),
             h('div', { className: 'dn-acts' },
-              h('button', {
-                type: 'button', className: 'dn-btn primary small', disabled: disabled || hasRunning,
-                'aria-expanded': confirming, 'aria-controls': confirmId, onClick: onConfirm,
-              }, submitting ? t('submitting') : t('approve')),
-              h('button', { type: 'button', className: 'dn-btn ghost small dn-reject', disabled, onClick: () => decide(false) }, t('reject')),
+              h(Button, { variant: 'small', disabled: !!busy, onClick: onConfirm }, t('cancel')),
+              h(Button, { variant: 'primary small', disabled: !!busy || hasRunning, onClick: () => decide(true) }, t('confirm')),
             ),
-            h('div', { className: 'dn-warn', id: confirmId, hidden: !confirming },
-              t('confirmHint'),
-              h('div', { className: 'dn-acts' },
-                h('button', { type: 'button', className: 'dn-btn ghost small', disabled: submitting, onClick: onConfirm }, t('cancel')),
-                h('button', { type: 'button', className: 'dn-btn primary small', disabled: disabled || hasRunning, onClick: () => decide(true) }, t('confirm')),
-              ),
-            ),
-          ) : null,
+          ),
+        ) : null,
+        error ? h('div', { className: 'dn-warn dn-attachment-controls', role: 'alert' }, error) : null,
+      ))
+    }
+
+    function Stream({ children, streamKey, newest, length, label }) {
+      const stream = useRef(null)
+      const nearBottom = useRef(true)
+
+      useLayoutEffect(() => {
+        nearBottom.current = true
+        stream.current.scrollTop = stream.current.scrollHeight
+      }, [streamKey])
+      useLayoutEffect(() => {
+        if (nearBottom.current) stream.current.scrollTop = stream.current.scrollHeight
+      }, [newest, length])
+
+      return h('section', {
+        ref: stream, className: 'dn-stream', tabIndex: 0, 'aria-label': label,
+        onScroll: ({ currentTarget }) => {
+          nearBottom.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 50
+        },
+      }, h('div', { className: 'dn-inner dn-stream-body' }, children))
+    }
+
+    function Sheet({ title, name, onDismiss, closeLabel, children }) {
+      const ref = useRef(null)
+      const titleId = useId()
+      const closeRef = useRef(null)
+      useLayoutEffect(() => {
+        const dialog = ref.current
+        dialog.showModal()
+        return () => dialog.close()
+      }, [])
+      useLayoutEffect(() => {
+        const target = ref.current.querySelector('[data-initial-focus]') || closeRef.current
+        target?.focus({ preventScroll: true })
+      }, [name])
+      return h('dialog', {
+        ref, className: 'dn-dialog', 'data-sheet': name, 'aria-labelledby': titleId,
+        onCancel: (event) => { event.preventDefault(); onDismiss() },
+      },
+        h('div', { className: 'dn-dialog-head' }, h('h2', { id: titleId }, title),
+          h('button', { ref: closeRef, type: 'button', className: 'dn-btn naked icon', 'aria-label': closeLabel, onClick: onDismiss }, h(Icon, { name: 'close' })),
+        ),
+        h('div', { className: 'dn-dialog-body' }, children),
+      )
+    }
+
+    const EMPTY_CARD = { title: '', tags: '', body: '' }
+    const EMPTY_DRAFT = { note: '', card: EMPTY_CARD, cardReady: false, files: [], extras: [], error: '' }
+    const BUSY_UPLOAD = (upload) => !upload.error
+    const ROOM_ATTACHMENT_PATHS = { skill: '/share-skill', pack: '/share-pack', plugin: '/share-local-plugin' }
+
+    function hasCardDraft(card) {
+      return Boolean(card.title.trim() || card.body.trim() || card.tags.trim())
+    }
+
+    function hasDraft(draft) {
+      return Boolean(draft.note.trim() || hasCardDraft(draft.card) || draft.files.length || draft.extras.length)
+    }
+
+    function post(path, body) {
+      return call(path, { method: 'POST', body: JSON.stringify(body) })
+    }
+
+    function operationError(error, t, inbox, fallback) {
+      if (isAccessDenied(error.status)) return inbox('authRequired')
+      const code = error.code || error.message
+      if (code === 'inbox-full') return inbox('uploadFull')
+      if (code === 'room-changed' || code === 'no-room') return t('roomChanged')
+      if (code === 'room-already-open' || code === 'room-opening') return t('roomAlreadyOpen')
+      if (code === 'room-full' || error.status === 507) return t('roomFull')
+      return error.detail || fallback
+    }
+
+    function useAction() {
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const working = useRef(false)
+      async function run(action, onError) {
+        if (working.current) return
+        working.current = true
+        setBusy(true)
+        setError('')
+        try {
+          await action()
+        } catch (error) {
+          setError(onError(error))
+        } finally {
+          working.current = false
+          setBusy(false)
+        }
+      }
+      return { busy, error, clearError: () => setError(''), run }
+    }
+
+    function useOnce(path, revision = '') {
+      const [result, setResult] = useState(null)
+      const [error, setError] = useState(null)
+      const [attempt, setAttempt] = useState(0)
+      useEffect(() => {
+        const controller = new AbortController()
+        call(path, { signal: controller.signal, cache: 'no-store' }).then((data) => {
+          if (!controller.signal.aborted) setResult({ path, revision, attempt, data })
+        }).catch((error) => {
+          if (!controller.signal.aborted) setError({ path, revision, attempt, error })
+        })
+        return () => controller.abort()
+      }, [path, revision, attempt])
+      return {
+        data: result?.path === path && result.revision === revision && result.attempt === attempt ? result.data : null,
+        error: error?.path === path && error.revision === revision && error.attempt === attempt ? error.error : null,
+        retry: () => setAttempt((current) => current + 1),
+      }
+    }
+
+    function Notice({ error, children }) {
+      return h('div', { className: error ? 'dn-warn' : 'dn-status', role: error ? 'alert' : 'status' }, children)
+    }
+
+    function Composer({ target, draft, uploads, saving, busy, t, onChange, onSend, onAttach, onEditCard }) {
+      const activeUpload = uploads.some(BUSY_UPLOAD)
+      const sendLabel = t(target.roomId ? 'sendRoom' : 'sendInbox')
+      const cardPresent = hasCardDraft(draft.card)
+      const cardReady = draft.cardReady && draft.card.body.trim()
+      const controlsDisabled = busy || activeUpload
+      const canSend = !controlsDisabled && !!(draft.note.trim() || draft.files.length || draft.extras.length || cardReady)
+      function draftAttachment({ id, kind, title, edit, remove }) {
+        return h('div', { className: 'dn-draft-file', key: id || 'card', 'data-staged': kind },
+          h(Icon, { name: kind, size: 14 }),
+          edit ? h('button', { className: 'dn-pill-edit', type: 'button', disabled: controlsDisabled, onClick: edit, title }, title)
+            : h('span', { title }, title),
+          h(Button, {
+            variant: 'small naked', glyph: 'close', label: t('removeFile') + ' ' + title,
+            disabled: controlsDisabled, onClick: () => onChange(target.key, remove),
+          }),
+        )
+      }
+      function submit(event) {
+        event.preventDefault()
+        if (canSend) onSend(target, draft)
+      }
+      return h('footer', { className: 'dn-compose-shell' }, h('form', {
+        className: 'dn-inner dn-composer', 'data-composer': target.roomId ? 'room' : 'inbox', onSubmit: submit,
+      },
+        h('small', { className: 'dn-audience' }, h(Icon, { name: target.roomId ? 'room' : 'lock', size: 15 }),
+          t(target.roomId ? 'roomAudience' : 'inboxAudience'),
+        ),
+        cardPresent || draft.files.length || draft.extras.length ? h('div', { className: 'dn-draft-files' },
+          cardPresent ? draftAttachment({
+            kind: 'card', title: cardReady ? draft.card.title.trim() || t('attachCard') : t('unfinishedCard'),
+            edit: onEditCard, remove: (current) => ({ ...current, card: EMPTY_CARD, cardReady: false }),
+          }) : null,
+          ...draft.files.map(({ id, file }) => draftAttachment({
+            id, kind: 'file', title: file.name,
+            remove: (current) => ({ ...current, files: current.files.filter((entry) => entry.id !== id) }),
+          })),
+          ...draft.extras.map(({ id, kind, title }) => draftAttachment({
+            id, kind, title,
+            remove: (current) => ({ ...current, extras: current.extras.filter((entry) => entry.id !== id) }),
+          })),
+        ) : null,
+        h(UploadProgress, { uploads, saving }),
+        draft.error ? h(Notice, { error: true }, draft.error) : null,
+        h('div', { className: 'dn-compose-line' },
+          h('textarea', {
+            className: 'dn-compose-input', name: 'text', 'aria-label': t('noteInput'), value: draft.note,
+            placeholder: t('composePlaceholder'), maxLength: 2000, rows: 1, onChange: (event) => {
+              const note = event.target.value
+              onChange(target.key, (current) => ({ ...current, note, error: '' }))
+            },
+            onKeyDown: (event) => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+              submit(event)
+            },
+          }),
+          h(Button, {
+            variant: 'naked', glyph: 'plus', label: t('attach'), 'aria-haspopup': 'dialog',
+            disabled: busy || activeUpload, 'data-action': 'attach', onClick: onAttach,
+          }),
+          h(Button, { type: 'submit', variant: 'primary', title: sendLabel, disabled: !canSend, 'data-action': 'send' }, sendLabel),
+        ),
+      ))
+    }
+
+    function AttachmentPicker({ target, t, uploadHint, onFiles, select }) {
+      const picker = useRef(null)
+      const options = [
+        ['file', 'file', t('attachFile'), uploadHint],
+        ['card', 'card', t('attachCard')],
+        ['skill', 'skill', t('attachSkill')],
+        ['pack', 'pack', t('attachPack')],
+        ['plugin', 'plugin', t('attachPlugin')],
+      ]
+      return h(React.Fragment, null,
+        h('small', { className: 'dn-audience' }, h(Icon, { name: target.roomId ? 'room' : 'lock', size: 15 }),
+          t(target.roomId ? 'roomAudience' : 'inboxAudience'),
+        ),
+        h('input', {
+          type: 'file', ref: picker, hidden: true, multiple: true, name: 'files',
+          onChange: (event) => {
+            const files = Array.from(event.target.files || [])
+            event.target.value = ''
+            if (files.length) onFiles(files)
+          },
+        }),
+        h('div', { className: 'dn-section-list' }, options.map(([type, icon, label, caption]) =>
+          h('button', {
+            key: type, type: 'button', className: 'dn-option', 'data-attach': type,
+            'data-initial-focus': type === 'file' ? '' : undefined,
+            onClick: type === 'file' ? () => picker.current.click() : () => select(type),
+          }, h(Mark, { name: icon }), h('span', { className: 'dn-copy' }, h('strong', null, label), caption && h('small', null, caption))),
+        )),
+      )
+    }
+
+    function CardForm({ target, card, t, active, update, stage }) {
+      function field(name) {
+        return {
+          value: card[name], name, onChange: (event) => {
+            const value = event.target.value
+            update(target.key, (draft) => ({ ...draft, cardReady: false, card: { ...draft.card, [name]: value } }))
+          },
+        }
+      }
+      return h('form', {
+        className: 'dn-form', onSubmit: (event) => {
+          event.preventDefault()
+          if (active && card.body.trim()) stage(target)
+        },
+      },
+        h('small', null, t(target.roomId ? 'roomAudience' : 'inboxAudience')),
+        h('div', { className: 'dn-label-row' },
+          h('label', { className: 'dn-label' }, t('cardTitle'), h('input', { ...field('title'), className: 'dn-input', maxLength: 120, 'data-initial-focus': '' })),
+          h('label', { className: 'dn-label' }, t('cardTags'), h('input', { ...field('tags'), className: 'dn-input', maxLength: 120 })),
+        ),
+        h('label', { className: 'dn-label' }, t('cardBody'), h('textarea', { ...field('body'), className: 'dn-textarea', rows: 5, maxLength: 20000, required: true })),
+        !active ? h(Notice, { error: true }, t('roomChanged')) : null,
+        h('div', { className: 'dn-form-actions' }, h(Button, {
+          type: 'submit', variant: 'primary', disabled: !active || !card.body.trim(),
+        }, t('stageAttachment'))),
+      )
+    }
+
+    function OpenRoomForm({ host, t, onOpen, onError }) {
+      const [name, setName] = useState('')
+      const [hostName, setHostName] = useState(host)
+      const [minutes, setMinutes] = useState(120)
+      const [relay, setRelay] = useState(isRemoteClient)
+      const action = useAction()
+      return h('form', {
+        className: 'dn-form', onSubmit: (event) => {
+          event.preventDefault()
+          void action.run(() => onOpen({ name: name.trim(), hostName: hostName.trim(), minutes, relay }), onError)
+        },
+      },
+        h('label', { className: 'dn-label' }, t('roomName'), h('input', {
+          className: 'dn-input', name: 'roomName', value: name, maxLength: 60, 'data-initial-focus': '',
+          onChange: (event) => setName(event.target.value),
+        })),
+        h('div', { className: 'dn-label-row' },
+          h('label', { className: 'dn-label' }, t('hostName'), h('input', {
+            className: 'dn-input', name: 'hostName', value: hostName, maxLength: 40,
+            onChange: (event) => setHostName(event.target.value),
+          })),
+          h('label', { className: 'dn-label' }, t('duration'), h('select', {
+            className: 'dn-select', name: 'minutes', value: minutes, onChange: (event) => setMinutes(Number(event.target.value)),
+          }, [30, 60, 120, 240, 480].map((value) => h('option', { key: value, value }, fmtLeft(value * 60000, t, false))))),
+        ),
+        h('label', { className: 'dn-check' }, h('input', {
+          type: 'checkbox', checked: relay, onChange: (event) => setRelay(event.target.checked),
+        }), t('allowRelay')),
+        action.error ? h(Notice, { error: true }, action.error) : null,
+        h('div', { className: 'dn-form-actions' }, h(Button, {
+          type: 'submit', variant: 'primary', disabled: action.busy,
+        }, t(action.busy ? 'opening' : 'openAndInvite'))),
+      )
+    }
+
+    function httpUrl(input) {
+      try {
+        const url = new URL(input)
+        return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : ''
+      } catch {
+        return ''
+      }
+    }
+
+    function JoinRoom({ t, copy }) {
+      const [input, setInput] = useState('')
+      const [match, setMatch] = useState('')
+      const nearby = usePoll('/nearby', 3000)
+      const action = useAction()
+      const peers = nearby.data?.peers || []
+      async function join() {
+        const code = input.trim()
+        if (!code) return
+        const link = httpUrl(code)
+        if (link) {
+          setMatch(link)
+          window.open(link, '_blank', 'noopener,noreferrer')
+          return
+        }
+        await action.run(async () => {
+          const result = await call('/match-room?code=' + encodeURIComponent(code))
+          const url = result.found && httpUrl(result.joinUrl)
+          if (!url) throw new Error('no-match')
+          setMatch(url)
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }, () => t('joinMissing'))
+      }
+      return h(React.Fragment, null,
+        h('form', { className: 'dn-form', onSubmit: (event) => { event.preventDefault(); void join() } },
+          h('label', { className: 'dn-label' }, t('joinCode'), h('input', {
+            required: true, className: 'dn-input', name: 'code', maxLength: 2048, value: input,
+            autoComplete: 'off', placeholder: t('joinPlaceholder'), 'data-initial-focus': '', disabled: action.busy,
+            onChange: (event) => { setInput(event.target.value); setMatch(''); action.clearError() },
+          })),
+          h('div', { className: 'dn-form-actions' }, h(Button, {
+            variant: 'primary', type: 'submit', disabled: action.busy || !input.trim(),
+          }, t(action.busy ? 'joining' : 'join'))),
+        ),
+        action.error ? h(Notice, { error: true }, action.error) : null,
+        match ? h(LinkRow, { url: match, title: t('joinFound'), t, copy, preview: t('enterRoom') }) : null,
+        h('h3', null, t('nearby')),
+        nearby.error ? h(Notice, { error: true }, t('nearbyError')) : !nearby.data ? h('small', { role: 'status' }, t('loading'))
+          : !nearby.data.enabled ? h('small', null, t('nearbyDisabled'))
+            : !peers.length ? h('small', null, t('nearbyEmpty')) : h('div', { className: 'dn-section-list' }, peers.map((peer) => {
+              const url = httpUrl(peer.room?.joinUrl)
+              return h('div', { className: 'dn-option aux', key: peer.id },
+                h(Mark, { name: 'room' }), h('div', { className: 'dn-copy' },
+                  h('strong', null, peer.name || peer.host || t('neighbor')),
+                  h('small', null, peer.room ? [peer.room.name, peer.room.code].filter(Boolean).join(' · ') : t('roomClosed')),
+                ),
+                url ? h('a', { className: 'dn-btn small', href: url, target: '_blank', rel: 'noopener noreferrer' }, t('enterRoom')) : null,
+              )
+            })),
+      )
+    }
+
+    function LinkRow({ url, title, t, copy, preview = t('openLink') }) {
+      const field = useRef(null)
+      return h('div', { className: 'dn-link-row' },
+        h('input', {
+          ref: field, className: 'dn-input', 'aria-label': title, title, value: url, readOnly: true,
+          onFocus: (event) => event.currentTarget.select(),
+        }),
+        h(Button, { variant: 'small', onClick: async () => {
+          if (!(await copy(url))) { field.current?.focus(); field.current?.select() }
+        } }, t('copyLink')),
+        h('a', { className: 'dn-btn small', href: url, target: '_blank', rel: 'noopener noreferrer' }, preview),
+      )
+    }
+
+    function Invite({ room, t, copy, onRelay, onError }) {
+      const qr = useOnce('/qr?' + new URLSearchParams({ roomId: room.id }), room.joinUrl)
+      const [large, setLarge] = useState(false)
+      const relay = room.relay
+      const enabled = relay?.state === 'up' || relay?.state === 'starting'
+      const relayAction = useAction()
+      const [relayOpen, setRelayOpen] = useState(enabled)
+      const localUrls = room.urls || []
+      const localOnly = localUrls.length === 1 && localUrls[0].local
+      return h(React.Fragment, null,
+        h('div', { className: 'dn-qr-row' },
+          h('div', null, h('small', null, t('roomCode')), h('strong', { className: 'dn-room-code' }, room.code),
+            h(Button, { variant: 'small', onClick: () => copy(room.code) }, t('copyRoomCode')),
+          ),
+          qr.data?.dataUrl ? h('button', {
+            type: 'button', className: 'dn-btn naked', 'aria-label': t(large ? 'shrinkQr' : 'enlargeQr'),
+            'aria-pressed': large, onClick: () => setLarge(!large),
+          }, h('img', { className: 'dn-qr' + (large ? ' big' : ''), src: qr.data.dataUrl, alt: t('qr') }))
+            : qr.error ? h(Button, { variant: 'small', onClick: qr.retry }, t('retryQr'))
+              : h('small', { role: 'status' }, t('loadingQr')),
+        ),
+        ...localUrls.map(({ url, local, iface }) => h(LinkRow, { key: url, url, title: local ? t('localLink') : iface, t, copy })),
+        localOnly && !enabled ? h(Notice, null, t('localOnly')) : null,
+        h(Button, {
+          variant: 'small', onClick: () => copy(t('inviteText') + ' ' + room.code + '\n' + room.joinUrl),
+        }, t('copyInvite')),
+        h('details', { className: 'dn-relay', open: relayOpen, onToggle: (event) => setRelayOpen(event.currentTarget.open) },
+          h('summary', null, t('relay')),
+          h('div', null,
+            h('small', null, t('relayDescription')),
+            h('label', { className: 'dn-check' }, h('input', {
+              type: 'checkbox', role: 'switch', checked: enabled, 'aria-checked': enabled, disabled: relayAction.busy,
+              onChange: (event) => {
+                const checked = event.target.checked
+                void relayAction.run(() => onRelay(checked), onError)
+              },
+            }), t('allowRelay')),
+            relay?.state === 'up' && relay.url ? h(LinkRow, { url: relay.url, title: t('relayLink'), t, copy }) : null,
+            relay?.state === 'starting' ? h('small', { role: 'status' }, t('relayStarting')) : null,
+            relay?.state === 'failed' ? h(Notice, { error: true }, relay.error || t('relayFailed')) : null,
+            relayAction.error ? h(Notice, { error: true }, relayAction.error) : null,
+          ),
         ),
       )
     }
 
-    function NearbyPanel({ inboxLocale, installLocale }) {
-      const [data, setData] = useState(null)
-      const [qr, setQr] = useState('')
-      const [bigQr, setBigQr] = useState(false)
-      const [busy, setBusy] = useState(false)
-      const [err, setErr] = useState('')
+    function RoomSettings({ room, t, onCloseRoom, onError }) {
+      const [confirm, setConfirm] = useState(false)
+      const action = useAction()
+      const participants = room.participants || []
+      return h(React.Fragment, null,
+        h('h3', null, t('participants')),
+        participants.length ? h('div', { className: 'dn-acts' }, participants.map((person) =>
+          h('span', { className: 'dn-badge', key: person.id, title: t(person.online ? 'online' : 'offline') },
+            h('span', { className: person.online ? 'dn-dot' : 'dn-dot off', 'aria-hidden': true }), '\u00a0', person.name,
+          ),
+        )) : h('small', null, t('noVisitors')),
+        room.inboxDir ? h('div', null, h('small', null, t('roomFolder')), h('div', { className: 'dn-path' }, h('code', null, room.inboxDir))) : null,
+        confirm ? h('div', { className: 'dn-status', role: 'group', 'aria-label': t('closeRoom') },
+          t('closeHint'), h('div', { className: 'dn-acts' },
+            h(Button, { disabled: action.busy, onClick: () => setConfirm(false) }, t('cancel')),
+            h(Button, { variant: 'danger', disabled: action.busy, onClick: () => void action.run(onCloseRoom, onError) }, t('closeConfirm')),
+          ),
+        ) : h('div', { className: 'dn-acts' }, h(Button, { variant: 'danger', onClick: () => setConfirm(true) }, t('closeRoom'))),
+        action.error ? h(Notice, { error: true }, action.error) : null,
+      )
+    }
+
+    function ShareSelection({ kind, target, t, active, stage }) {
+      const [query, setQuery] = useState('')
+      const source = useOnce(kind === 'skill' ? '/skills' : '/local-plugins')
+      const list = source.data?.[kind === 'skill' ? 'skills' : 'entries'] || []
+      const match = query.trim().toLowerCase()
+      const filtered = list.filter((item) => [item.id, item.name, item.title, item.description].join(' ').toLowerCase().includes(match))
+      return h(React.Fragment, null,
+        h('small', null, t(target.roomId ? 'roomAudience' : 'inboxAudience')),
+        !active ? h(Notice, { error: true }, t('roomChanged')) : null,
+        h('input', {
+          className: 'dn-input', type: 'search', value: query, 'aria-label': t('searchItems'), placeholder: t('searchItems'),
+          'data-initial-focus': '', onChange: (event) => setQuery(event.target.value),
+        }),
+        source.error ? h(Notice, { error: true }, h('span', null, t('listError')), h('div', { className: 'dn-acts' },
+          h(Button, { variant: 'small', onClick: source.retry }, t('refresh')),
+        )) : !source.data ? h('small', { role: 'status' }, t('loading'))
+          : !filtered.length ? h('small', null, t(list.length ? 'noMatches' : kind === 'skill' ? 'noSkills' : 'noLocalPlugins'))
+            : h('div', { className: 'dn-section-list' }, filtered.map((item) => {
+              const id = kind === 'skill' ? item.id : item.name
+              return h('div', { className: 'dn-option aux', key: id },
+                h(Mark, { name: kind }),
+                h('div', { className: 'dn-copy' }, h('strong', null, item.title || item.name),
+                  h('small', null, [id, item.version, fmtSize(item.bytes)].filter(Boolean).join(' · ')),
+                  item.description ? h('small', { className: 'dn-snippet' }, item.description) : null,
+                ),
+                h(Button, { variant: 'small', disabled: !active, onClick: () => stage(item.title || item.name, { name: id }) }, t('stageAttachment')),
+              )
+            })),
+      )
+    }
+
+    function SharePack({ target, locale, t, active, stage, copy, onError }) {
+      const [picked, setPicked] = useState([])
+      const [code, setCode] = useState('')
+      const source = useOnce('/plugins?' + new URLSearchParams({ language: locale }))
+      const action = useAction()
+      const entries = source.data?.entries || []
+      async function generate() {
+        const result = await post('/export-plugins', { names: picked })
+        if (typeof result.code !== 'string' || !result.code) throw new Error('bad-response')
+        setCode(result.code)
+      }
+      return h(React.Fragment, null,
+        h('small', null, t(target.roomId ? 'roomAudience' : 'inboxAudience')),
+        h('p', { className: 'dn-meta' }, t('packHint')),
+        !active ? h(Notice, { error: true }, t('roomChanged')) : null,
+        source.error ? h(Notice, { error: true }, h('span', null, t('listError')), h('div', { className: 'dn-acts' },
+          h(Button, { variant: 'small', onClick: source.retry }, t('refresh')),
+        )) : !source.data ? h('small', { role: 'status' }, t('loading'))
+          : !entries.length ? h('small', null, t(source.data.available === false ? 'noPluginManager' : 'noPortablePlugins'))
+            : h('div', { className: 'dn-section-list' }, entries.map((entry, index) =>
+              h('label', { className: 'dn-option', key: entry.name },
+                h('input', {
+                  type: 'checkbox', checked: picked.includes(entry.name), disabled: action.busy,
+                  'data-initial-focus': index === 0 ? '' : undefined,
+                  onChange: (event) => {
+                    setPicked(event.target.checked ? [...picked, entry.name] : picked.filter((name) => name !== entry.name))
+                    setCode('')
+                  },
+                }),
+                h('span', { className: 'dn-copy' }, h('strong', null, entry.title || entry.name),
+                  h('small', null, [entry.name + (entry.version ? '@' + entry.version : ''), entry.enabled === false ? t('pluginDisabled') : ''].filter(Boolean).join(' · ')),
+                ),
+              ),
+            )),
+        h('div', { className: 'dn-acts' }, h(Button, {
+          disabled: !picked.length || action.busy, onClick: () => void action.run(generate, onError),
+        }, t('generatePack'))),
+        code ? h(React.Fragment, null,
+          h('pre', { className: 'dn-code', tabIndex: 0 }, code),
+          h('div', { className: 'dn-form-actions' },
+            h(Button, { onClick: () => copy(code) }, t('copyPack')),
+            h(Button, { variant: 'primary', disabled: !active || action.busy, onClick: () => stage(t('attachPack'), { code }) }, t('stageAttachment')),
+          ),
+        ) : null,
+        action.error ? h(Notice, { error: true }, action.error) : null,
+      )
+    }
+
+    function ReceivePack({ initialCode = '', roomId, active, t, installLabels, onError, installed }) {
+      const [input, setInput] = useState(initialCode)
+      const [preview, setPreview] = useState(null)
+      const action = useAction()
+      const code = input.trim()
+      async function showPreview() {
+        setPreview(null)
+        const result = await post('/preview-plugins', { code, roomId })
+        if (!Array.isArray(result.rows)) throw new Error('bad-response')
+        setPreview({ code, rows: result.rows })
+      }
+      async function apply() {
+        const result = await post('/apply-plugins', { code: preview.code, roomId })
+        if (!Array.isArray(result.done)) throw new Error('bad-response')
+        const failed = result.done.find((row) => !row.ok)
+        if (failed) throw Object.assign(new Error('pack-install-failed'), { detail: [failed.name, failed.error].filter(Boolean).join(' · ') })
+        installed(result.done.length ? result.restart ? 'installedRestart' : 'installed' : 'nothingToInstall')
+      }
+      return h('form', { className: 'dn-form', onSubmit: (event) => {
+        event.preventDefault()
+        if (code && active) void action.run(showPreview, onError)
+      } },
+        h('label', { className: 'dn-label' }, t('pluginCode'), h('textarea', {
+          className: 'dn-textarea', rows: 4, required: true, value: input, disabled: action.busy, maxLength: 96 * 1024,
+          'data-initial-focus': '', onChange: (event) => { setInput(event.target.value); setPreview(null); action.clearError() },
+        })),
+        preview?.rows.length ? h(PlanRows, { rows: preview.rows, t: installLabels, label: t('previewInstall'), showUnpinned: true })
+          : preview ? h('small', { role: 'status' }, t('nothingToInstall')) : null,
+        !active || action.error ? h(Notice, { error: true }, !active ? t('roomChanged') : action.error) : null,
+        h('div', { className: 'dn-form-actions' },
+          h(Button, { type: 'submit', disabled: !code || !active || action.busy }, t('previewInstall')),
+          preview?.rows.some((row) => row.action === 'install' || row.action === 'enable') ? h(Button, {
+            variant: 'primary', disabled: !active || action.busy, onClick: () => void action.run(apply, onError),
+          }, t('installPack')) : null,
+        ),
+      )
+    }
+
+    function NearbyPanel({ inboxLocale, installLocale, panelLocale }) {
+      const { locale, t } = useLabels(panelLocale, PANEL_LABELS)
+      const { t: inbox } = useLabels(inboxLocale, INBOX_LABELS)
+      const { t: installLabels } = useLabels(installLocale, INSTALL_LABELS)
+      const [destination, setDestination] = useState('room')
+      const [sheet, setSheet] = useState(null)
+      const [drafts, setDrafts] = useState({})
+      const [onlyAttachments, setOnlyAttachments] = useState(false)
       const [toast, setToast] = useState(null)
-      const [name, setName] = useState('')
-      const [minutes, setMinutes] = useState(120)
-      const [card, setCard] = useState({ title: '', tags: '', body: '' })
-      const [showCard, setShowCard] = useState(false)
-      const [note, setNote] = useState('')
-      const [nearby, setNearby] = useState(null)
-      const [skills, setSkills] = useState(null)
-      const [showSkills, setShowSkills] = useState(false)
-      const [skillQuery, setSkillQuery] = useState('')
-      const [showPacks, setShowPacks] = useState(false)
-      const [packs, setPacks] = useState(null)
-      const [packPick, setPackPick] = useState({})
-      const [packCode, setPackCode] = useState('')
-      const [showRecv, setShowRecv] = useState(false)
-      const [recvCode, setRecvCode] = useState('')
-      const [joinCode, setJoinCode] = useState('')
-      const [recvPreview, setRecvPreview] = useState(null)
-      const [remotely] = useState(isRemoteClient)
-      const [remote, setRemote] = useState(remotely)
-      const fileRef = useRef(null)
-      const toastTimer = useRef(null)
-      const qrCode = useRef('')
-      const lastCount = useRef(0)
-      const skillView = (skills || []).filter((sk) => {
-        const t = skillQuery.trim().toLowerCase()
-        return !t || (sk.name + ' ' + sk.id + ' ' + (sk.description || '')).toLowerCase().includes(t)
-      })
+      const [sending, setSending] = useState('')
+      const [confirming, setConfirming] = useState('')
+      const [decisionError, setDecisionError] = useState(null)
+      const [decision, setDecision] = useState('')
+      const root = useRef(null)
+      const shareId = useRef(0)
+      const sendingNow = useRef(false)
+      const deciding = useRef(false)
+      const timer = useRef(null)
+      const state = usePoll('/state', 2000)
+      const inboxFeed = usePoll(INBOX, 15000)
+      const requests = usePoll(INSTALL_REQUESTS, decision || confirming ? 2500 : 5000)
+      const room = state.data?.room
+      const isInbox = destination === 'inbox'
+      const roomKey = room ? 'room:' + room.id : ''
+      const target = isInbox ? { key: 'inbox' } : room ? { key: roomKey, roomId: room.id } : null
+      const inboxItems = inboxFeed.data?.items || []
+      const installRequests = requests.data?.requests || []
+      const pendingCount = installRequests.filter((request) => request.status === 'pending').length
+      const hasRunning = installRequests.some((request) => request.status === 'running')
+      const host = state.data?.defaultHostName || t('thisComputer')
+      const uploadLimit = room?.maxFileBytes ?? (room?.relay?.state === 'up'
+        ? MAX_ROOM_RELAY_UPLOAD_BYTES : state.data?.maxFileBytes ?? MAX_INBOX_UPLOAD_BYTES)
 
-      const say = useCallback((msg, isErr) => {
-        setToast({ msg, isErr: !!isErr })
-        clearTimeout(toastTimer.current)
-        toastTimer.current = setTimeout(() => setToast(null), 2400)
-      }, [])
+      useEffect(() => () => clearTimeout(timer.current), [])
 
-      const refresh = useCallback(async () => {
+      function say(msg, error = false) {
+        setToast({ msg, error })
+        clearTimeout(timer.current)
+        timer.current = setTimeout(() => setToast(null), 3200)
+      }
+
+      async function copy(text, messages) {
         try {
-          const d = await call('/state', { method: 'GET' })
-          setData(d)
-          setErr('')
-          if (!name && d.defaultHostName) setName(d.defaultHostName)
-          const room = d.room
-          const qrKey = room ? room.code + '|' + (room.joinUrl || '') : ''
-          if (room && qrKey !== qrCode.current) {
-            qrCode.current = qrKey
-            try {
-              const q = await call('/qr', { method: 'GET' })
-              setQr(q.dataUrl || '')
-            } catch {
-              setQr('')
-            }
-          }
-          if (!room) {
-            qrCode.current = ''
-            setQr('')
-          }
-          try {
-            const n = await call('/nearby', { method: 'GET' })
-            setNearby(n)
-          } catch {
-            /* discovery is optional */
-          }
-        } catch (e) {
-          setErr(e.message || '读取失败')
-        }
-      }, [name])
-
-      useEffect(() => {
-        refresh()
-        const t = setInterval(refresh, 2000)
-        return () => {
-          clearInterval(t)
-          clearTimeout(toastTimer.current)
-        }
-      }, [refresh])
-
-      const room = data && data.room ? data.room : null
-      const left = room ? room.expiresAt - Date.now() : 0
-      const itemCount = room ? room.itemCount : 0
-
-      useEffect(() => {
-        if (lastCount.current && itemCount > lastCount.current) say('房间里来了新东西')
-        lastCount.current = itemCount
-      }, [itemCount, say])
-
-      async function openRoom() {
-        setBusy(true)
-        try {
-          await call('/open', {
-            method: 'POST',
-            body: JSON.stringify({ hostName: name.trim(), minutes, relay: remote }),
-          })
-          await refresh()
-          say('房间开好了')
-        } catch (e) {
-          say(e.message || '开房失败', true)
-        } finally {
-          setBusy(false)
+          await copyText(text, root.current)
+          say(messages?.success || t('copied'))
+          return true
+        } catch {
+          say(messages?.error || t('copyError'), true)
+          return false
         }
       }
 
-      async function closeRoom() {
-        setBusy(true)
-        try {
-          await call('/close', { method: 'POST', body: '{}' })
-          await refresh()
-          say('房间已关闭')
-        } catch (e) {
-          say(e.message || '关闭失败', true)
-        } finally {
-          setBusy(false)
-        }
+      function changeDraft(key, update) {
+        setDrafts((all) => ({ ...all, [key]: update(all[key] || EMPTY_DRAFT) }))
       }
 
-      const maxRoomUploadBytes = room?.maxFileBytes ?? (room?.relay?.state === 'up'
-        ? MAX_ROOM_RELAY_UPLOAD_BYTES : data?.maxFileBytes ?? MAX_INBOX_UPLOAD_BYTES)
-      const roomUploadLimit = fmtSize(maxRoomUploadBytes, true)
-      const { uploads: roomUploads, uploadFiles: uploadHostFiles } = useFileUploads('/share', {
-        maxBytes: maxRoomUploadBytes,
-        tooLarge: '文件超过房间的 ' + roomUploadLimit + ' 上限',
-        errorText: (message, status) => status === 413 ? '文件超过当前房间的单文件上限' : message || '上传失败',
-        interrupted: '上传中断',
-        onSuccess: (file) => {
-          say('已放进房间：' + file.name)
-          refresh()
+      function openSheet(type, target) {
+        setSheet({ type, target })
+      }
+
+      function dismiss(selected = sheet) {
+        setSheet((current) => current === selected ? null : current)
+      }
+
+      function finish(file, upload) {
+        changeDraft(upload.key, (draft) => ({ ...draft, files: draft.files.filter((entry) => entry.id !== file.id) }))
+        say(inbox(upload.roomId ? 'uploadedRoom' : 'uploaded'))
+        void (upload.roomId ? state.refresh() : inboxFeed.refresh())
+      }
+
+      const fileUploads = useFileUploads({
+        onSuccess: finish,
+        onError(message, upload) {
+          if (upload.roomId && message === t('roomChanged')) void state.refresh()
         },
-        onError: (message) => say(message, true),
       })
+      const activeUploads = target ? fileUploads.uploads.filter((upload) => upload.key === target.key &&
+        (!upload.error || (drafts[target.key] || EMPTY_DRAFT).files.some((file) => file.id === upload.id))) : []
+      const oldRoomKey = Object.keys(drafts).reverse().find((key) => key !== 'inbox' && key !== roomKey && hasDraft(drafts[key]))
+      const oldDraft = oldRoomKey ? drafts[oldRoomKey] : null
+      const oldDraftBusy = oldDraft && (sending === oldRoomKey || fileUploads.uploads.some((entry) => entry.key === oldRoomKey && !entry.error))
 
-      async function shareCard() {
-        if (!card.body.trim()) {
-          say('卡片正文是空的', true)
+      function chooseDestination(next) {
+        setDestination(next)
+        setOnlyAttachments(false)
+        setConfirming('')
+      }
+
+      function moveDraft() {
+        if (!oldDraft || oldDraftBusy) return
+        if (hasDraft(drafts.inbox || EMPTY_DRAFT)) {
+          say(t('inboxDraftExists'), true)
           return
         }
-        setBusy(true)
-        try {
-          await call('/share-card', {
-            method: 'POST',
-            body: JSON.stringify({ title: card.title, tags: card.tags, body: card.body }),
-          })
-          setCard({ title: '', tags: '', body: '' })
-          say('卡片已投放')
-          await refresh()
-        } catch (e) {
-          say(e.message || '投放失败', true)
-        } finally {
-          setBusy(false)
-        }
+        setDrafts((all) => {
+          const { [oldRoomKey]: previous, ...rest } = all
+          if (!previous) return all
+          return { ...rest, inbox: { ...previous, error: '' } }
+        })
+        chooseDestination('inbox')
       }
 
-      async function sendNote() {
-        const text = note.trim()
-        if (!text) {
-          say('说点什么吧', true)
-          return
-        }
-        setBusy(true)
-        try {
-          await call('/note', { method: 'POST', body: JSON.stringify({ text }) })
-          setNote('')
-          await refresh()
-        } catch (e) {
-          say(e.message || '没发出去', true)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function loadSkills() {
-        if (skills) return
-        try {
-          const d = await call('/skills')
-          setSkills(d.skills || [])
-        } catch (e) {
-          say(e.message || '读不到技能库', true)
-          setSkills([])
-        }
-      }
-
-      async function shareSkill(sk) {
-        setBusy(true)
-        try {
-          await call('/share-skill', { method: 'POST', body: JSON.stringify({ name: sk.id }) })
-          say('技能包已放进房间：' + sk.name)
-          setShowSkills(false)
-          await refresh()
-        } catch (e) {
-          say(e.message || '分享失败', true)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function installSkill(item) {
-        setBusy(true)
-        try {
-          const d = await call('/install-skill', { method: 'POST', body: JSON.stringify({ id: item.id }) })
-          say('已装进技能库：' + (d.title || d.id))
-        } catch (e) {
-          say(e.message || '安装失败', true)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      /* 插件包：把本机已装的插件导出成一串码，别人粘进自己的 DSH 就能装回。 */
-
-      async function loadPacks() {
-        try {
-          const [d, lp] = await Promise.all([call('/plugins'), call('/local-plugins')])
-          setPacks(
-            Object.assign({}, d, {
-              local: lp && lp.available ? lp.entries || [] : [],
-            }),
-          )
-        } catch (e) {
-          say(e.message || '读不到插件列表', true)
-          setPacks({ available: false, entries: [], skipped: [], local: [] })
-        }
-      }
-
-      function togglePack(name) {
-        setPackPick((prev) => {
-          const next = Object.assign({}, prev)
-          if (next[name]) delete next[name]
-          else next[name] = true
-          return next
+      function clearOldDraft() {
+        if (oldDraftBusy) return
+        setDrafts((all) => {
+          const { [oldRoomKey]: removed, ...rest } = all
+          return removed ? rest : all
         })
       }
 
-      async function exportPacks() {
-        const names = Object.keys(packPick)
-        if (!names.length) {
-          say('先勾几个插件', true)
-          return
-        }
-        setBusy(true)
-        try {
-          const d = await call('/export-plugins', {
-            method: 'POST',
-            body: JSON.stringify({ names }),
+      function stageExtra(selected, kind, title, input) {
+        const entry = { id: ++shareId.current, kind, title, input }
+        changeDraft(selected.key, (draft) => ({ ...draft, extras: [...draft.extras, entry], error: '' }))
+        dismiss()
+      }
+
+      function selectFiles(selected, files) {
+        const added = files.map((file) => ({ id: ++shareId.current, file }))
+        changeDraft(selected.key, (draft) => ({ ...draft, files: [...draft.files, ...added], error: '' }))
+        dismiss()
+      }
+
+      async function onSend(selected, draft) {
+        const { key, roomId } = selected
+        if (sendingNow.current || (roomId && room?.id !== roomId)) return
+        const note = draft.note.trim()
+        const card = draft.cardReady && draft.card.body.trim() ? draft.card : null
+        changeDraft(key, (current) => ({ ...current, error: '' }))
+        if (draft.files.length) {
+          const maxBytes = roomId ? uploadLimit : MAX_INBOX_UPLOAD_BYTES
+          fileUploads.uploadFiles(draft.files, {
+            ...selected, maxBytes, path: roomId ? '/share' : INBOX + '/upload',
+            tooLarge: roomId ? t('fileTooLarge') + ' ' + fmtSize(maxBytes, true) : inbox('uploadTooLarge'),
+            interrupted: inbox('uploadInterrupted'),
+            errorText: (message, status) => {
+              if (status === 413) return roomId ? t('fileTooLarge') + ' ' + fmtSize(maxBytes, true) : inbox('uploadTooLarge')
+              return operationError({ status, code: message }, t, inbox, inbox('uploadError'))
+            },
           })
-          setPackCode(d.code || '')
-          say('插件码好了：' + d.count + ' 个插件，' + d.chars + ' 个字符')
-        } catch (e) {
-          say(e.message || '生成插件码失败', true)
-        } finally {
-          setBusy(false)
         }
-      }
-
-      async function putPackInRoom() {
-        if (!packCode) return
-        setBusy(true)
-        try {
-          await call('/share-pack', { method: 'POST', body: JSON.stringify({ code: packCode }) })
-          say('插件包已经放进房间了')
-          await refresh()
-        } catch (e) {
-          say(e.message || '放不进房间', true)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function shareLocalPluginInRoom(plugin) {
-        setBusy(true)
-        try {
-          const d = await call('/share-local-plugin', {
-            method: 'POST',
-            body: JSON.stringify({ name: plugin.name }),
-          })
-          say('已把「' + (plugin.title || plugin.name) + '」放进房间')
-          if (d && d.item) refresh()
-        } catch (e) {
-          say(e.message || '放进房间失败', true)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function installLocalPluginItem(item) {
-        setBusy(true)
-        try {
-          const d = await call('/install-local-plugin', {
-            method: 'POST',
-            body: JSON.stringify({ id: item.id }),
-          })
-          say(
-            d.application === 'restart-required'
-              ? '装好了，重启 DSH 后生效'
-              : '已装成本地插件：' + (d.name || item.title || ''),
-          )
-          refresh()
-        } catch (e) {
-          say(e.message || '装失败', true)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function joinByCode() {
-        const code = joinCode.trim()
-        if (!code) {
-          say('先填分享码', true)
-          return
-        }
-        if (/^https?:\/\//i.test(code)) {
-          window.open(code, '_blank', 'noopener')
-          return
-        }
-        setBusy(true)
-        try {
-          const d = await call('/match-room?code=' + encodeURIComponent(code))
-          if (d && d.found && d.joinUrl) {
-            say(d.self ? '这是你自己开的房间，已打开链接' : '找到了：' + (d.hostName || '邻居') + ' 的房间')
-            window.open(d.joinUrl, '_blank', 'noopener')
-          } else {
-            say('附近没找到这个房间。让对方确认开着房、你们在同一个 Wi-Fi。', true)
+        if (!note && !card && !draft.extras.length) return
+        sendingNow.current = true
+        setSending(key)
+        const errors = new Set()
+        let sent = false
+        async function submit(path, body, clear) {
+          try {
+            await post(path, body)
+            changeDraft(key, clear)
+            sent = true
+          } catch (error) {
+            errors.add(operationError(error, t, inbox, t('sendError')))
           }
-        } catch (e) {
-          say(e.message || '找不到这个房间', true)
-        } finally {
-          setBusy(false)
         }
-      }
-
-      async function previewPack(code) {
-        setBusy(true)
         try {
-          const d = await call('/preview-plugins', {
-            method: 'POST',
-            body: JSON.stringify({ code }),
-          })
-          setRecvPreview(d)
-          if (!d.rows || !d.rows.length) say('没有可装的插件')
-        } catch (e) {
-          setRecvPreview(null)
-          say(e.message || '这串码读不出来', true)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      async function applyPack() {
-        if (!recvCode.trim()) return
-        setBusy(true)
-        try {
-          const d = await call('/apply-plugins', {
-            method: 'POST',
-            body: JSON.stringify({ code: recvCode.trim() }),
-          })
-          const rows = d.done || []
-          const failed = rows.filter((r) => !r.ok)
-          if (failed.length) {
-            const f = failed[0]
-            say(f.name + ' 没装上：' + (f.error || '原因不明'), true)
-            if (failed.length < rows.length) refresh()
-            return
+          if (note) await submit(roomId ? '/note' : INBOX + '/send', roomId ? { roomId, text: note } : { kind: 'note', text: note },
+            (current) => current.note === draft.note ? { ...current, note: '' } : current)
+          if (card) await submit(roomId ? '/share-card' : INBOX + '/send', roomId ? { ...card, roomId } : { ...card, kind: 'card' },
+            (current) => current.card === card ? { ...current, card: EMPTY_CARD, cardReady: false } : current)
+          for (const entry of draft.extras) {
+            const path = roomId ? ROOM_ATTACHMENT_PATHS[entry.kind] : INBOX + '/send'
+            const body = roomId ? { ...entry.input, roomId } : { ...entry.input, kind: entry.kind }
+            await submit(path, body, (current) => ({ ...current, extras: current.extras.filter(({ id }) => id !== entry.id) }))
           }
-          const okCount = rows.length
-          say(
-            okCount
-              ? '装好了 ' + okCount + ' 个插件' + (d.restart ? '，重启 DSH 后生效' : '')
-              : '这些插件本机都有，不用装',
-          )
-          setRecvPreview(null)
-          setRecvCode('')
-          refresh()
-        } catch (e) {
-          say(e.message || '装失败了', true)
+          if (sent) say(t(roomId ? 'sentRoom' : 'sentInbox'))
+          if (errors.size) changeDraft(key, (current) => ({ ...current, error: [...errors].join(' · ') }))
+          void (roomId ? state.refresh() : inboxFeed.refresh())
         } finally {
-          setBusy(false)
+          sendingNow.current = false
+          setSending('')
         }
       }
 
-      async function importCard(item) {
-        setBusy(true)
+      function removeInbox(id) {
+        inboxFeed.setData((previous) => previous && { ...previous, items: previous.items.filter((item) => item.id !== id) })
+        void inboxFeed.refresh()
+      }
+
+      async function decide(request, approve) {
+        if (deciding.current) return
+        deciding.current = true
+        setDecision(request.id)
+        setDecisionError(null)
         try {
-          const d = await call('/import', { method: 'POST', body: JSON.stringify({ id: item.id }) })
-          say(d.duplicate ? '这张已经导入过了' : '已导入提示词库（共 ' + d.count + ' 张）')
-          setData((prev) => (prev ? Object.assign({}, prev, { lastImport: d.path }) : prev))
-        } catch (e) {
-          say(e.message || '导入失败', true)
+          const result = await post(INSTALL_REQUESTS + '/decision', { id: request.id, approve })
+          if (result.request?.id !== request.id) throw new Error('bad-response')
+          requests.setData((previous) => previous && {
+            ...previous, requests: previous.requests.map((item) => item.id === request.id ? result.request : item),
+          })
+          setConfirming('')
+        } catch (error) {
+          const messages = { 'install-expired': 'requestExpired', 'install-busy': 'anotherInstalling' }
+          const key = isAccessDenied(error.status) ? 'authRequired' : messages[error.code] || 'decisionError'
+          setDecisionError({ id: request.id, message: installLabels(key) })
         } finally {
-          setBusy(false)
+          void requests.refresh()
+          deciding.current = false
+          setDecision('')
         }
       }
 
-      async function copy(text, label, messages) {
-        try {
-          await copyText(text)
-          say(messages?.success || (label || '链接') + '已复制')
-        } catch {
-          say(messages?.error || '复制失败，手动选中吧', true)
-        }
+      const actions = {
+        say, copy, removeInbox, refreshRoom: state.refresh, installLabels,
+        openPack: (code, roomId) => {
+          if (room?.id === roomId) setSheet({ type: 'receive', code, target: { roomId } })
+        },
+      }
+      const entries = (isInbox ? inboxItems : room?.items || []).map((item) => ({ key: 'share:' + item.id, at: item.at, item }))
+      if (isInbox) entries.push(...installRequests.map((request) => ({ key: 'install:' + request.id, at: request.createdAt, request })))
+      entries.sort((a, b) => (a.at || 0) - (b.at || 0))
+      const filtered = onlyAttachments ? entries.filter(({ item }) => item?.kind !== 'note') : entries
+      const heading = isInbox ? inbox('title') : room?.name || t('room')
+
+      function navButton(scope, name, caption, glyph, count) {
+        return h('button', {
+          className: 'dn-nav-btn', type: 'button', 'data-destination': scope, 'aria-current': destination === scope ? 'page' : undefined,
+          onClick: () => chooseDestination(scope),
+        },
+          h(Mark, { name: glyph, muted: destination !== scope }),
+          h('span', { className: 'dn-nav-copy' }, h('strong', { title: name }, name), h('small', null, caption)),
+          count ? h('span', { className: 'dn-count', 'aria-label': count + ' ' + installLabels('pending') }, count) : null,
+        )
       }
 
-      const headerStatus = room
-        ? { on: true, text: room.onlineCount + ' 人在线 · 还剩 ' + fmtLeft(left) }
-        : { on: false, text: '未开房' }
+      function context() {
+        return h('header', { className: 'dn-header' }, h('div', { className: 'dn-inner dn-context' },
+          h('div', { className: 'dn-context-copy' },
+            h('h1', { className: 'dn-heading' }, heading),
+            isInbox ? h('small', { className: 'dn-context-meta' }, h(Icon, { name: 'lock', size: 14 }), host, ' · ', inbox('source'))
+              : room ? h('small', { className: 'dn-context-meta' },
+                  h('span', { className: 'dn-dot', 'aria-hidden': true }), t('roomCode') + ' ' + room.code,
+                  '·', room.onlineCount ? room.onlineCount + ' ' + t('visitorsOnline') : t('noVisitors'),
+                  '·', t('timeLeft') + ' ' + fmtLeft(room.expiresAt - Date.now(), t),
+                ) : h('small', null, t('roomClosed')),
+          ),
+          isInbox ? h('div', { className: 'dn-acts' },
+            h(Button, { variant: 'small', 'aria-haspopup': 'dialog', 'data-action': 'receive-pack', onClick: () => openSheet('receive') }, t('installPack')),
+            h(Button, { variant: 'small naked', glyph: 'refresh', label: t('refresh'), onClick: () => { void inboxFeed.refresh(); void requests.refresh() } }),
+          ) : room ? h('div', { className: 'dn-acts' },
+            h(Button, { variant: 'primary', glyph: 'invite', 'data-action': 'invite', 'aria-haspopup': 'dialog', onClick: () => openSheet('invite', target) }, t('invite')),
+            h(Button, { glyph: 'more', label: t('settings'), 'data-action': 'room-settings', 'aria-haspopup': 'dialog', onClick: () => openSheet('settings', target) }),
+          ) : null,
+        ))
+      }
 
-      return h(
-        'div',
-        { className: 'dn-root' },
+      function emptyView() {
+        if (!isInbox && !state.data) return state.error ? h(Empty, {
+          glyph: 'room', title: operationError(state.error, t, inbox, t('stateError')),
+        }, h(Button, { onClick: state.refresh }, t('refresh'))) : h('small', { role: 'status' }, t('loading'))
+        if (!isInbox && !room) return h(Empty, { glyph: 'room', title: t('idleTitle'), description: t('idleDescription') },
+          h(Button, { variant: 'primary', glyph: 'plus', 'data-action': 'open-room', 'aria-haspopup': 'dialog', onClick: () => openSheet('open') }, t('openRoom')),
+        )
+        if (filtered.length) return null
+        if (onlyAttachments) return h(Empty, { glyph: 'file', title: t('noAttachments') })
+        if (!isInbox) return h(Empty, { glyph: 'room', title: t('roomReady'), description: t('roomReadyDescription') })
+        if (inboxFeed.error || requests.error) return null
+        if (!inboxFeed.data || !requests.data) return h('small', { role: 'status' }, inbox('loading'))
+        return h(Empty, { glyph: 'inbox', title: inbox('empty'), description: inbox('hint') })
+      }
+
+      function showSheet() {
+        if (!sheet) return null
+        const selected = sheet.target
+        const active = !selected?.roomId || room?.id === selected.roomId
+        const cannotUseRoom = !active && ['invite', 'settings', 'attach'].includes(sheet.type)
+        const failed = (error, fallback) => {
+          if (selected?.roomId || sheet.type === 'open') void state.refresh()
+          return operationError(error, t, inbox, t(fallback))
+        }
+        let title
+        let body
+        switch (sheet.type) {
+          case 'open':
+            title = t('openRoom')
+            body = h(OpenRoomForm, { host: state.data?.defaultHostName || '', t, onError: (error) => failed(error, 'openError'),
+              onOpen: async (options) => {
+                const opened = await post('/open', { ...options, keepExisting: true })
+                if (!opened.room?.id) throw new Error('bad-response')
+                state.setData((previous) => ({ ...previous, room: opened.room }))
+                setSheet((current) => current === sheet ? { type: 'invite', target: { key: 'room:' + opened.room.id, roomId: opened.room.id } } : current)
+                void state.refresh()
+              },
+            })
+            break
+          case 'join':
+            title = t('join')
+            body = h(JoinRoom, { t, copy })
+            break
+          case 'invite':
+            title = t('invite')
+            body = active ? h(Invite, { room, t, copy, onError: (error) => failed(error, 'relayFailed'),
+              onRelay: async (enabled) => {
+                await post('/room-relay', { roomId: selected.roomId, enabled })
+                await state.refresh()
+              },
+            }) : null
+            break
+          case 'settings':
+            title = t('settings')
+            body = active ? h(RoomSettings, { room, t, onError: (error) => failed(error, 'closeError'),
+              onCloseRoom: async () => {
+                await post('/close', { roomId: selected.roomId })
+                dismiss()
+                state.setData((previous) => previous?.room?.id === selected.roomId ? { ...previous, room: null } : previous)
+                void state.refresh()
+              },
+            }) : null
+            break
+          case 'attach':
+            title = t('attach')
+            body = h(AttachmentPicker, { target: selected, t, uploadHint: t('fileLimit') + ' ' + fmtSize(selected.roomId ? uploadLimit : MAX_INBOX_UPLOAD_BYTES, true),
+              select: (type) => openSheet(type, selected), onFiles: (files) => selectFiles(selected, files),
+            })
+            break
+          case 'card':
+            title = t('attachCard')
+            body = h(CardForm, { target: selected, card: (drafts[selected.key] || EMPTY_DRAFT).card, t, active,
+              update: changeDraft, stage: (target) => {
+                changeDraft(target.key, (draft) => ({ ...draft, cardReady: true, error: '' }))
+                dismiss()
+              },
+            })
+            break
+          case 'skill':
+          case 'plugin':
+            title = t(sheet.type === 'skill' ? 'attachSkill' : 'attachPlugin')
+            body = h(ShareSelection, { kind: sheet.type, target: selected, t, active,
+              stage: (title, input) => stageExtra(selected, sheet.type, title, input),
+            })
+            break
+          case 'pack':
+            title = t('attachPack')
+            body = h(SharePack, { target: selected, locale, t, active, copy, onError: (error) => failed(error, 'packError'),
+              stage: (title, input) => stageExtra(selected, 'pack', title, input),
+            })
+            break
+          case 'receive':
+            title = t('installPack')
+            body = h(ReceivePack, { initialCode: sheet.code, roomId: selected?.roomId, active, t, installLabels, onError: (error) => failed(error, 'packError'),
+              installed: (message) => { dismiss(); say(t(message)); void state.refresh() },
+            })
+            break
+        }
+        return h(Sheet, { title, name: sheet.type, onDismiss: () => dismiss(), closeLabel: t('dismiss') },
+          cannotUseRoom ? h(Notice, { error: true }, t('roomChanged')) : body,
+          toast ? h('div', { className: toast.error ? 'dn-warn' : 'dn-status', role: toast.error ? 'alert' : 'status' }, toast.msg) : null,
+        )
+      }
+
+      let day = ''
+      return h('div', { className: 'dn-root', ref: root },
         h('style', null, CSS),
-        h(
-          'div',
-          { className: 'dn-page' },
-          h(
-            'div',
-            { className: 'dn-head' },
-            h(
-              'div',
-              null,
-              h('h1', { className: 'dn-title' }, '邻座'),
-              h('p', { className: 'dn-sub' }, '开临时房间和访客分享，也可以接收配对设备发来的内容。'),
+        h('div', { className: 'dn-shell' },
+          h('nav', { className: 'dn-rail', 'aria-label': t('destinations') },
+            h('div', { className: 'dn-device' }, h(Mark, { name: 'desktop' }),
+              h('span', { className: 'dn-nav-copy' }, h('strong', { title: host }, host), h('small', null, t('thisComputer'))),
             ),
-            h(
-              'span',
-              { className: 'dn-badge' },
-              h('span', { className: 'dn-dot' + (headerStatus.on ? '' : ' off') }),
-              headerStatus.text,
+            h('div', { className: 'dn-destinations' },
+              navButton('room', room?.name || t('room'), room ? t('roomAudience') : t('roomClosed'), 'room'),
+              navButton('inbox', inbox('title'), t('inboxAudience'), 'inbox', pendingCount),
+            ),
+            h('button', { className: 'dn-rail-action', type: 'button', 'aria-haspopup': 'dialog', 'data-action': 'join', onClick: () => openSheet('join') },
+              h(Icon, { name: 'join' }), t('join'),
             ),
           ),
-
-          h(RemoteInbox, { ...inboxLocale, say, copy }),
-          h(InstallRequests, { localeProps: installLocale }),
-          err ? h('div', { className: 'dn-warn' }, err) : null,
-          !data && !err ? h('div', { className: 'dn-spin', style: { marginTop: 20 } }, '读取中…') : null,
-
-          data && !room ? idleView() : null,
-          data && room ? roomView() : null,
+          h('main', { className: 'dn-main', 'data-destination-view': destination },
+            context(),
+            h(Stream, { streamKey: target?.key || 'idle', newest: filtered.at(-1)?.key, length: filtered.length, label: heading },
+              isInbox && inboxFeed.error ? h(Notice, { error: true }, inbox(isAccessDenied(inboxFeed.error.status) ? 'authRequired' : 'loadError')) : null,
+              isInbox && requests.error ? h(Notice, { error: true }, installLabels(isAccessDenied(requests.error.status) ? 'authRequired' : 'loadError')) : null,
+              !isInbox && state.data && state.error ? h(Notice, { error: true }, operationError(state.error, t, inbox, t('stateError'))) : null,
+              !isInbox && oldDraft ? h(Notice, null, t('draftKept'), h('div', { className: 'dn-acts' },
+                h(Button, { variant: 'small', onClick: moveDraft, disabled: oldDraftBusy }, t('moveDraft')),
+                h(Button, { variant: 'small naked', onClick: clearOldDraft, disabled: oldDraftBusy }, t('clearDraft')),
+              )) : null,
+              onlyAttachments || entries.some(({ item }) => item?.kind !== 'note') ? h('div', { className: 'dn-stream-tools' },
+                h('small', null, entries.length + ' ' + t('entryCount')),
+                h(Button, { variant: 'small naked', 'aria-pressed': onlyAttachments, onClick: () => setOnlyAttachments(!onlyAttachments) }, t(onlyAttachments ? 'allEntries' : 'attachmentsOnly')),
+              ) : null,
+              emptyView(),
+              ...filtered.map(({ key, at, item, request }) => {
+                const date = at ? new Date(at).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' }) : ''
+                const newDay = date && day !== date
+                day = date
+                return h(React.Fragment, { key },
+                  newDay ? h('h2', { className: 'dn-day' }, date) : null,
+                  request ? h(InstallRequestItem, { request, locale, t: installLabels, confirming: confirming === request.id,
+                    busy: decision || (requests.error ? 'refresh' : ''), hasRunning,
+                    onConfirm: () => setConfirming(confirming === request.id ? '' : request.id), decide: (approve) => void decide(request, approve),
+                    error: decisionError?.id === request.id ? decisionError.message : '',
+                  }) : h(ContentEntry, { item, roomId: room?.id, isInbox, locale, t: inbox, labels: t, actions }),
+                )
+              }),
+            ),
+            target ? h(Composer, { target, draft: drafts[target.key] || EMPTY_DRAFT, uploads: activeUploads, t,
+              saving: inbox(isInbox ? 'uploadSaving' : 'savingRoom'), busy: !!sending,
+              onChange: changeDraft, onSend, onAttach: () => openSheet('attach', target), onEditCard: () => openSheet('card', target),
+            }) : null,
+          ),
         ),
-        toast
-          ? h(
-              'div',
-              { className: 'dn-toast' + (toast.isErr ? ' err' : ''), role: toast.isErr ? 'alert' : 'status' },
-              h('span', null, toast.msg),
-            )
-          : null,
+        showSheet(),
+        toast && !sheet ? h('div', { className: 'dn-toast' + (toast.error ? ' dn-warn' : ''), role: toast.error ? 'alert' : 'status' }, toast.msg) : null,
       )
-
-      function nearbyCard() {
-        if (!nearby || !nearby.enabled) return null
-        const list = nearby.peers || []
-        return h(
-          'div',
-          { className: 'dn-card' },
-          h(
-            'div',
-            { style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 } },
-            h('div', { className: 'dn-h2', style: { marginBottom: 0 } }, '附近的人'),
-            h('span', { className: 'dn-hint', style: { margin: 0 } }, list.length ? list.length + ' 个邻居' : '暂无'),
-          ),
-          h(
-            'p',
-            { className: 'dn-hint', style: { marginTop: 4 } },
-            '同一 Wi-Fi 下开着邻座的人会自动出现；对方开着房的话，点一下就进。',
-          ),
-          list.length
-            ? h(
-                'div',
-                { className: 'dn-peers' },
-                list.map((p) =>
-                  h(
-                    'div',
-                    { className: 'dn-peer', key: p.id },
-                    h(
-                      'div',
-                      { className: 'dn-skill-main' },
-                      h('div', { className: 'dn-t1' }, p.name || p.host || '邻居'),
-                      h(
-                        'div',
-                        { className: 'dn-meta' },
-                        (p.host && p.host !== p.name ? p.host + ' · ' : '') +
-                          (p.room
-                            ? '房间 ' + p.room.code + (p.room.name ? ' · ' + p.room.name : '')
-                            : '还没开房'),
-                      ),
-                    ),
-                    p.room && p.room.joinUrl
-                      ? h(
-                          'button',
-                          {
-                            className: 'dn-btn primary small',
-                            onClick: () => window.open(p.room.joinUrl, '_blank', 'noopener'),
-                          },
-                          '进房间',
-                        )
-                      : null,
-                  ),
-                ),
-              )
-            : h(
-                'div',
-                { className: 'dn-empty' },
-                '还没有发现邻居。让对方也打开邻座面板，几秒后就会出现在这里。',
-              ),
-        )
-      }
-
-      function idleView() {
-        return h(
-          'div',
-          null,
-          nearbyCard(),
-          h(
-            'div',
-            { className: 'dn-card' },
-            h('div', { className: 'dn-h2' }, '有分享码？'),
-            h(
-              'p',
-              { className: 'dn-hint' },
-              '对方把房间码告诉你，填进来就能直接进他的房间；也可以直接粘完整的房间链接。',
-            ),
-            h(
-              'div',
-              { className: 'dn-row', style: { alignItems: 'flex-end' } },
-              h(
-                'div',
-                { className: 'dn-field', style: { flex: 1 } },
-                h('label', { className: 'dn-label' }, '房间码'),
-                h('input', {
-                  className: 'dn-input',
-                  value: joinCode,
-                  maxLength: 300,
-                  placeholder: '4 位房间码，或粘完整链接',
-                  onChange: (e) => setJoinCode(e.target.value),
-                  onKeyDown: (e) => {
-                    if (e.key === 'Enter' && !e.isComposing) {
-                      e.preventDefault()
-                      joinByCode()
-                    }
-                  },
-                }),
-              ),
-              h('button', { className: 'dn-btn primary', disabled: busy, onClick: joinByCode }, '进房间'),
-            ),
-          ),
-          h(
-            'div',
-            { className: 'dn-card' },
-            h('div', { className: 'dn-h2' }, '开一间房'),
-            h('p', { className: 'dn-hint' }, '开好后把二维码给对方扫，或者把链接发到群里。对方的手机浏览器直接打开，不用装任何东西。'),
-            h(
-              'div',
-              { className: 'dn-row' },
-              h(
-                'div',
-                { className: 'dn-field' },
-                h('label', { className: 'dn-label' }, '我的称呼'),
-                h('input', {
-                  className: 'dn-input',
-                  value: name,
-                  maxLength: 40,
-                  placeholder: '你的名字',
-                  onChange: (e) => setName(e.target.value),
-                }),
-              ),
-              h(
-                'div',
-                { className: 'dn-field', style: { maxWidth: 150 } },
-                h('label', { className: 'dn-label' }, '房间存活'),
-                h(
-                  'select',
-                  {
-                    className: 'dn-select',
-                    value: String(minutes),
-                    onChange: (e) => setMinutes(Number(e.target.value)),
-                  },
-                  h('option', { value: '30' }, '30 分钟'),
-                  h('option', { value: '60' }, '1 小时'),
-                  h('option', { value: '120' }, '2 小时'),
-                  h('option', { value: '240' }, '4 小时'),
-                  h('option', { value: '480' }, '8 小时'),
-                ),
-              ),
-              h(
-                'label',
-                { className: 'dn-check' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: remote,
-                  onChange: (e) => setRemote(e.target.checked),
-                }),
-                h('span', null, '让外网的人也能进（走 Cloudflare 隧道，单文件上限 95MB）'),
-              ),
-              remotely
-                ? h(
-                    'div',
-                    { className: 'dn-hint', style: { marginTop: 6 } },
-                    '你正从外网打开面板（人在异地/手机流量）：这个开关已经默认打开，现场的人用链接或二维码就能进来。',
-                  )
-                : null,
-              h(
-                'button',
-                { className: 'dn-btn primary', disabled: busy, onClick: openRoom },
-                busy ? '开房中…' : '开一间',
-              ),
-            ),
-            h(
-              'div',
-              { className: 'dn-principles' },
-              principle('1', '不经过服务器', '文件在两台设备之间直传，只在当前 Wi-Fi 内。'),
-              principle('2', '对方零安装', '插件顺带起一个局域网网页，扫码就能用。'),
-              principle('3', '关了就散了', '到时间自动关闭，链接立刻失效，没有好友列表。'),
-            ),
-          ),
-          h(
-            'div',
-            { className: 'dn-card flat' },
-            h('div', { className: 'dn-h2' }, '适合什么时候用'),
-            h(
-              'p',
-              { className: 'dn-hint', style: { marginBottom: 0 } },
-              '沙龙、课堂、会议、朋友聚会——需要把一份资料同时给到在场所有人，或者收一圈作业和反馈，又不想拉群、加好友、传网盘。',
-            ),
-          ),
-        )
-      }
-
-      function principle(num, title, text) {
-        return h(
-          'div',
-          { className: 'dn-principle' },
-          h('span', { className: 'dn-num' }, num),
-          h('span', null, h('b', null, title + '：'), text),
-        )
-      }
-
-      function roomView() {
-        const localOnly = room.urls.length === 1 && room.urls[0].local
-        return h(
-          'div',
-          null,
-          nearbyCard(),
-          h(
-            'div',
-            { className: 'dn-card' },
-            h(
-              'div',
-              { className: 'dn-codewrap' },
-              h(
-                'div',
-                { className: 'dn-left' },
-                h('div', { className: 'dn-h2' }, '房间码'),
-                h('div', { className: 'dn-code' }, room.code),
-                h(
-                  'p',
-                  { className: 'dn-hint', style: { margin: '0 0 2px' } },
-                  '主持人 ' + room.hostName + ' · ' + (room.name || '') + ' · 还剩 ' + fmtLeft(left),
-                ),
-                h(
-                  'div',
-                  { className: 'dn-urls' },
-                  room.urls.map((u) =>
-                    h(
-                      'div',
-                      { className: 'dn-url', key: u.url },
-                      h('span', { className: 'dn-iface' }, u.local ? '本机' : u.iface),
-                      h('code', null, u.url),
-                      h(
-                        'button',
-                        { className: 'dn-btn ghost small', onClick: () => copy(u.url, '链接') },
-                        '复制',
-                      ),
-                      h(
-                        'a',
-                        {
-                          className: 'dn-btn ghost small',
-                          href: u.url,
-                          target: '_blank',
-                          rel: 'noreferrer',
-                          style: { textDecoration: 'none' },
-                        },
-                        '预览',
-                      ),
-                    ),
-                  ),
-                ),
-                localOnly
-                  ? h(
-                      'div',
-                      { className: 'dn-warn' },
-                      '这台机器现在没有局域网地址（没连 Wi-Fi，或者只有回环）。对方连不进来，先连上同一个 Wi-Fi 再开一次。',
-                    )
-                  : null,
-                room.relay
-                  ? h(
-                      'div',
-                      { className: room.relay.state === 'failed' ? 'dn-warn' : 'dn-hint', style: { marginTop: 8 } },
-                      room.relay.state === 'up'
-                        ? '外网可达：' + room.relay.url + '（拿到链接的人都能进，用完记得关房）'
-                        : room.relay.state === 'starting'
-                          ? '正在开外网隧道…'
-                          : room.relay.state === 'failed'
-                            ? '外网隧道没起来：' + (room.relay.error || '未知错误')
-                            : '外网隧道已断开',
-                    )
-                  : null,
-              ),
-              h(
-                'div',
-                { className: 'dn-right' },
-                qr
-                  ? h('img', {
-                      className: 'dn-qr' + (bigQr ? ' big' : ''),
-                      src: qr,
-                      alt: '房间二维码',
-                      onClick: () => setBigQr(!bigQr),
-                    })
-                  : h('div', { className: 'dn-qr', style: { display: 'grid', placeItems: 'center', color: '#999' } }, '二维码…'),
-                h('div', { className: 'dn-qrtip' }, bigQr ? '点一下收回' : '对方扫码加入'),
-              ),
-            ),
-            h(
-              'div',
-              { style: { display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' } },
-              h('button', { className: 'dn-btn ghost', disabled: busy, onClick: closeRoom }, '关闭房间'),
-              h(
-                'button',
-                {
-                  className: 'dn-btn ghost',
-                  onClick: () =>
-                    copy(
-                      '来邻座房间 ' + room.code + '：' + room.joinUrl,
-                      '邀请文案',
-                    ),
-                },
-                '复制邀请文案',
-              ),
-            ),
-          ),
-
-          h(
-            'div',
-            { className: 'dn-card' },
-            h('div', { className: 'dn-h2' }, '房间里的人'),
-            h(
-              'p',
-              { className: 'dn-hint' },
-              room.participants.length
-                ? room.onlineCount + ' 人在线 · 共 ' + room.participants.length + ' 人进来过'
-                : '还没有人进来。把二维码递过去，或者把链接发出去。',
-            ),
-            h(
-              'div',
-              { className: 'dn-chips' },
-              room.participants.map((p) =>
-                h(
-                  'span',
-                  { className: 'dn-chip', key: p.id },
-                  h('span', { className: 'dn-dot' + (p.online ? '' : ' off') }),
-                  p.name,
-                ),
-              ),
-            ),
-          ),
-
-          h(
-            'div',
-            { className: 'dn-card' },
-            h('div', { className: 'dn-h2' }, '放到房间里'),
-            h('p', { className: 'dn-hint' }, '房间里所有人都能看到和保存。单个文件最多 ' + roomUploadLimit + '。'),
-            h(
-              'div',
-              { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
-              h(
-                'button',
-                { className: 'dn-btn primary', onClick: () => fileRef.current && fileRef.current.click() },
-                '选文件放进去',
-              ),
-              h(
-                'button',
-                { className: 'dn-btn ghost', onClick: () => setShowCard(!showCard) },
-                showCard ? '收起卡片' : '放一张提示词卡片',
-              ),
-              h(
-                'button',
-                {
-                  className: 'dn-btn ghost',
-                  onClick: () => {
-                    const next = !showSkills
-                    setShowSkills(next)
-                    if (next) loadSkills()
-                  },
-                },
-                showSkills ? '收起技能' : '分享一个技能',
-              ),
-              h(
-                'button',
-                {
-                  className: 'dn-btn ghost',
-                  onClick: () => {
-                    const next = !showPacks
-                    setShowPacks(next)
-                    if (next && !packs) loadPacks()
-                  },
-                },
-                showPacks ? '收起插件' : '分享插件',
-              ),
-              h('input', {
-                ref: fileRef,
-                type: 'file',
-                multiple: true,
-                style: { display: 'none' },
-                onChange: (e) => {
-                  uploadHostFiles(e.target.files)
-                  e.target.value = ''
-                },
-              }),
-            ),
-            showSkills
-              ? h(
-                  'div',
-                  { className: 'dn-skills' },
-                  h('input', {
-                    className: 'dn-input',
-                    style: { margin: '10px 0 0' },
-                    placeholder: '搜技能名或用途…',
-                    value: skillQuery,
-                    onChange: (e) => setSkillQuery(e.target.value),
-                  }),
-                  !skills
-                    ? h('div', { className: 'dn-hint', style: { margin: '10px 0 0' } }, '读技能库…')
-                    : skillView.length === 0
-                      ? h(
-                          'div',
-                          { className: 'dn-hint', style: { margin: '10px 0 0' } },
-                          skills.length === 0 ? '本机技能库是空的' : '没有匹配的技能',
-                        )
-                      : skillView.map((sk) =>
-                          h(
-                            'div',
-                            { className: 'dn-skill', key: sk.id },
-                            h(
-                              'div',
-                              { className: 'dn-skill-main' },
-                              h('div', { className: 'dn-t1' }, sk.name),
-                              h(
-                                'div',
-                                { className: 'dn-meta' },
-                                sk.id + ' · ' + sk.files + ' 个文件 · ' + fmtSize(sk.bytes),
-                              ),
-                              sk.description
-                                ? h('div', { className: 'dn-prev' }, sk.description.slice(0, 160))
-                                : null,
-                            ),
-                            h(
-                              'button',
-                              { className: 'dn-btn primary small', disabled: busy, onClick: () => shareSkill(sk) },
-                              '放进房间',
-                            ),
-                          ),
-                        ),
-                )
-              : null,
-            showPacks
-              ? h(
-                  'div',
-                  { className: 'dn-skills' },
-                  h(
-                    'p',
-                    { className: 'dn-hint', style: { margin: '10px 0 0' } },
-                    '勾几个插件，生成一串码——别人粘进自己的 DSH 就能装回同样的插件。',
-                  ),
-                  !packs
-                    ? h('div', { className: 'dn-hint' }, '读插件列表…')
-                    : packs.available === false
-                      ? h('div', { className: 'dn-hint' }, '这台机器的 DSH 没有插件管理服务')
-                      : packs.entries.length === 0
-                        ? h('div', { className: 'dn-hint' }, '没有能分享的插件（本地链接安装的插件别人装不了）')
-                        : h(
-                            'div',
-                            { className: 'dn-pack-rows' },
-                            packs.entries.map((p) =>
-                              h(
-                                'label',
-                                { className: 'dn-plug' + (packPick[p.name] ? ' pick' : ''), key: p.name },
-                                h('input', {
-                                  type: 'checkbox',
-                                  checked: !!packPick[p.name],
-                                  onChange: () => togglePack(p.name),
-                                }),
-                                h(
-                                  'div',
-                                  { className: 'dn-plug-main' },
-                                  h('div', { className: 'dn-t1' }, p.title || p.name),
-                                  h(
-                                    'div',
-                                    { className: 'dn-meta' },
-                                    p.name + (p.version ? '@' + p.version : '') + (p.enabled === false ? ' · 已停用' : ''),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                  packs && packs.entries && packs.entries.length
-                    ? h(
-                        'div',
-                        { style: { display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 } },
-                        h(
-                          'button',
-                          { className: 'dn-btn primary small', disabled: busy, onClick: exportPacks },
-                          '生成插件码',
-                        ),
-                        h(
-                          'button',
-                          { className: 'dn-btn ghost small', onClick: showRecv ? null : () => setShowRecv(true) },
-                          showRecv ? '收插件包就在下面' : '我要收别人的',
-                        ),
-                      )
-                    : null,
-                  packs && packs.local && packs.local.length
-                    ? h(
-                        'div',
-                        null,
-                        h('div', { className: 'dn-h2', style: { marginTop: 16 } }, '本机插件（整包分享）'),
-                        h(
-                          'p',
-                          { className: 'dn-hint' },
-                          '这些插件装在本地目录里，没法用插件码；可以整包放进房间，对方下载后一键装成本地插件。',
-                        ),
-                        h(
-                          'div',
-                          { className: 'dn-pack-rows' },
-                          packs.local.map((pl) =>
-                            h(
-                              'div',
-                              { className: 'dn-plug', key: pl.name },
-                              h(
-                                'div',
-                                { className: 'dn-plug-main' },
-                                h('div', { className: 'dn-t1' }, pl.title || pl.name),
-                                h(
-                                  'div',
-                                  { className: 'dn-meta' },
-                                  pl.name +
-                                    (pl.version ? '@' + pl.version : '') +
-                                    ' · ' +
-                                    pl.files +
-                                    ' 个文件 · ' +
-                                    fmtSize(pl.bytes),
-                                ),
-                                pl.description ? h('div', { className: 'dn-prev' }, pl.description.slice(0, 140)) : null,
-                              ),
-                              h(
-                                'button',
-                                {
-                                  className: 'dn-btn ghost small',
-                                  disabled: busy,
-                                  onClick: () => shareLocalPluginInRoom(pl),
-                                },
-                                '放进房间',
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    : null,
-                  packCode
-                    ? h(
-                        'div',
-                        null,
-                        h('div', { className: 'dn-code' }, packCode),
-                        h(
-                          'div',
-                          { style: { display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
-                          h(
-                            'button',
-                            { className: 'dn-btn ghost small', onClick: () => copy(packCode, '插件码') },
-                            '复制插件码',
-                          ),
-                          h(
-                            'button',
-                            { className: 'dn-btn primary small', disabled: busy, onClick: putPackInRoom },
-                            '放进房间',
-                          ),
-                        ),
-                      )
-                    : null,
-                )
-              : null,
-            showRecv
-              ? h(
-                  'div',
-                  { className: 'dn-skills' },
-                  h(
-                    'p',
-                    { className: 'dn-hint', style: { margin: '10px 0 0' } },
-                    '把别人给你的插件码粘进来，先看一眼要装什么，再决定装不装。',
-                  ),
-                  h('textarea', {
-                    className: 'dn-textarea',
-                    style: { minHeight: 72, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12 },
-                    placeholder: 'NSP1-…',
-                    value: recvCode,
-                    onChange: (e) => {
-                      setRecvCode(e.target.value)
-                      setRecvPreview(null)
-                    },
-                  }),
-                  h(
-                    'div',
-                    { style: { display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
-                    h(
-                      'button',
-                      {
-                        className: 'dn-btn ghost small',
-                        disabled: busy || !recvCode.trim(),
-                        onClick: () => previewPack(recvCode.trim()),
-                      },
-                      '看看要装什么',
-                    ),
-                    recvPreview && recvPreview.rows && recvPreview.rows.some((r) => r.action === 'install' || r.action === 'enable')
-                      ? h(
-                          'button',
-                          { className: 'dn-btn primary small', disabled: busy, onClick: applyPack },
-                          '装进我的 DSH',
-                        )
-                      : null,
-                  ),
-                  recvPreview && recvPreview.rows
-                    ? h(
-                        'div',
-                        { className: 'dn-pack-rows' },
-                        recvPreview.rows.map((r) =>
-                          h(
-                            'div',
-                            { className: 'dn-pack-row', key: r.name },
-                            h(
-                              'span',
-                              null,
-                              r.name + (r.version ? '@' + r.version : '') + ' · ' + r.note,
-                              r.action === 'skip' ? '' : ' → ' + (r.action === 'enable' ? '启用' : r.action === 'install' ? '装' : '需手动升级'),
-                            ),
-                          ),
-                        ),
-                      )
-                    : null,
-                )
-              : null,
-            h(UploadProgress, { uploads: roomUploads, saving: '正在保存到房间…' }),
-            showCard
-              ? h(
-                  'div',
-                  { style: { marginTop: 16 } },
-                  h(
-                    'div',
-                    { className: 'dn-row' },
-                    h(
-                      'div',
-                      { className: 'dn-field' },
-                      h('label', { className: 'dn-label' }, '标题'),
-                      h('input', {
-                        className: 'dn-input',
-                        value: card.title,
-                        maxLength: 120,
-                        placeholder: '比如：周报精简提示词',
-                        onChange: (e) => setCard(Object.assign({}, card, { title: e.target.value })),
-                      }),
-                    ),
-                    h(
-                      'div',
-                      { className: 'dn-field' },
-                      h('label', { className: 'dn-label' }, '标签'),
-                      h('input', {
-                        className: 'dn-input',
-                        value: card.tags,
-                        maxLength: 120,
-                        placeholder: '写作 周报',
-                        onChange: (e) => setCard(Object.assign({}, card, { tags: e.target.value })),
-                      }),
-                    ),
-                  ),
-                  h('label', { className: 'dn-label', style: { marginTop: 12 } }, '正文'),
-                  h('textarea', {
-                    className: 'dn-textarea',
-                    value: card.body,
-                    maxLength: 20000,
-                    placeholder: '把提示词原样贴进来。只是一张卡片，不会被自动执行。',
-                    onChange: (e) => setCard(Object.assign({}, card, { body: e.target.value })),
-                  }),
-                  h(
-                    'div',
-                    { style: { marginTop: 12 } },
-                    h('button', { className: 'dn-btn primary', disabled: busy, onClick: shareCard }, '放进去'),
-                  ),
-                )
-              : null,
-          ),
-
-          h(
-            'div',
-            { className: 'dn-card' },
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 } },
-              h('div', { className: 'dn-h2', style: { marginBottom: 0 } }, '房间里的东西'),
-              h(
-                'span',
-                { className: 'dn-hint', style: { margin: 0 } },
-                room.itemCount + ' 件 · ' + fmtSize(room.totalBytes),
-              ),
-            ),
-            h('p', { className: 'dn-hint', style: { marginTop: 4 } }, '主持人放的可以直接拿走；别人递上来的卡片可以一键收进提示词库。'),
-            h(
-              'div',
-              { className: 'dn-noteform' },
-              h('input', {
-                className: 'dn-input',
-                value: note,
-                maxLength: 2000,
-                placeholder: '说一句，房间里的人都看得到（回车发送）',
-                onChange: (e) => setNote(e.target.value),
-                onKeyDown: (e) => {
-                  if (e.key === 'Enter' && !e.isComposing) {
-                    e.preventDefault()
-                    sendNote()
-                  }
-                },
-              }),
-              h('button', { className: 'dn-btn primary', disabled: busy, onClick: sendNote }, '发'),
-            ),
-            room.items.length
-              ? h(
-                  'div',
-                  { className: 'dn-feed' },
-                  room.items.map((it) =>
-                    h(
-                      'div',
-                      { className: 'dn-item' + (it.dir === 'to-guests' ? ' host' : ''), key: it.id },
-                      h('div', { className: 'dn-ico' }, it.kind === 'file' ? '▤' : it.kind === 'note' ? '“' : it.kind === 'skill' ? '⌘' : it.kind === 'pack' ? '⊕' : it.kind === 'plugin' ? '⚙' : '✎'),
-                      h(
-                        'div',
-                        { className: 'dn-bd' },
-                        h('div', { className: 'dn-t1' }, it.kind === 'note' ? (it.text || it.preview || '（空）') : (it.title || '未命名')),
-                        h(
-                          'div',
-                          { className: 'dn-meta' },
-                          h('b', null, it.dir === 'to-guests' ? '我 · 发给大家' : '来自 ' + (it.from || '访客')),
-                          ' · ' +
-                            fmtTime(it.at) +
-                            (it.kind === 'file' || it.kind === 'skill' || it.kind === 'plugin'
-                              ? ' · ' + fmtSize(it.size)
-                              : ''),
-                        ),
-                        it.tags && it.tags.length
-                          ? h(
-                              'div',
-                              { className: 'dn-tags' },
-                              it.tags.map((t) => h('span', { className: 'dn-tag', key: t }, t)),
-                            )
-                          : null,
-                        (it.kind === 'card' || it.kind === 'skill' || it.kind === 'plugin') && it.preview
-                          ? h('div', { className: 'dn-prev' }, it.preview)
-                          : null,
-                        h(
-                          'div',
-                          { className: 'dn-acts' },
-                          it.kind === 'card'
-                            ? h(
-                                'button',
-                                { className: 'dn-btn ghost small', disabled: busy, onClick: () => importCard(it) },
-                                '导入提示词库',
-                              )
-                            : it.kind === 'skill'
-                              ? h(
-                                  'a',
-                                  {
-                                    className: 'dn-btn primary small',
-                                    href: API + '/file?id=' + encodeURIComponent(it.id),
-                                    style: { textDecoration: 'none' },
-                                    download: it.name,
-                                  },
-                                  '下载技能包',
-                                )
-                              : it.kind === 'file'
-                                ? h(
-                                    'a',
-                                    {
-                                      className: 'dn-btn primary small',
-                                      href: API + '/file?id=' + encodeURIComponent(it.id),
-                                      style: { textDecoration: 'none' },
-                                      download: it.name,
-                                    },
-                                    '保存',
-                                  )
-                                : it.kind === 'pack'
-                                  ? h(
-                                      'button',
-                                      {
-                                        className: 'dn-btn primary small',
-                                        disabled: busy,
-                                        onClick: () => {
-                                          setShowPacks(false)
-                                          setShowRecv(true)
-                                          setRecvCode(it.pack && it.pack.code ? it.pack.code : '')
-                                          previewPack(it.pack && it.pack.code ? it.pack.code : '')
-                                        },
-                                      },
-                                      '装进我的 DSH',
-                                    )
-                                  : it.kind === 'plugin'
-                                    ? h(
-                                        'a',
-                                        {
-                                          className: 'dn-btn primary small',
-                                          href: API + '/file?id=' + encodeURIComponent(it.id),
-                                          style: { textDecoration: 'none' },
-                                          download: it.name,
-                                        },
-                                        '下载插件包',
-                                      )
-                                    : null,
-                          it.kind === 'file'
-                            ? h(
-                                'button',
-                                {
-                                  className: 'dn-btn ghost small',
-                                  onClick: () =>
-                                    copy(
-                                      it.sha256 ? 'sha256:' + it.sha256 : it.name,
-                                      '校验前缀',
-                                    ),
-                                },
-                                '复制校验前缀',
-                              )
-                            : it.kind === 'plugin'
-                              ? h(
-                                  'button',
-                                  {
-                                    className: 'dn-btn ghost small',
-                                    disabled: busy,
-                                    onClick: () => installLocalPluginItem(it),
-                                  },
-                                  '装成本地插件',
-                                )
-                              : null,
-                          it.kind === 'file' && /\.zip$/i.test(it.name || '')
-                            ? h(
-                                'button',
-                                { className: 'dn-btn ghost small', disabled: busy, onClick: () => installSkill(it) },
-                                '装成技能',
-                              )
-                            : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              : h('div', { className: 'dn-empty' }, '还没有东西。放一个进去，或者等对方递过来。'),
-            h('div', { className: 'dn-path' }, '收件目录：' + room.inboxDir),
-          ),
-        )
-      }
     }
-
-    /* ---------------------------------------------------------------- */
-    /* icon                                                             */
-    /* ---------------------------------------------------------------- */
 
     function PanelIcon(props) {
       const size = (props && props.size) || 16
@@ -2460,6 +1994,7 @@ window.__ModuleLoader__.load({
         const locale = ctx.get?.('locale')
         if (locale) ctx.effect(() => {
           const unregister = [
+            ...Object.entries(PANEL_LABELS).map(([id, labels]) => locale.register(PANEL_LOCALE, id, labels)),
             ...Object.entries(INBOX_LABELS).map(([id, labels]) => locale.register(INBOX_LOCALE, id, labels)),
             ...Object.entries(INSTALL_LABELS).map(([id, labels]) => locale.register(INSTALL_LOCALE, id, labels)),
           ]
@@ -2472,10 +2007,11 @@ window.__ModuleLoader__.load({
         })
         const inboxLocale = localeProps(INBOX_LOCALE)
         const installLocale = localeProps(INSTALL_LOCALE)
-        const Panel = () => h(NearbyPanel, { inboxLocale, installLocale })
+        const panelLocale = localeProps(PANEL_LOCALE)
+        const Panel = () => h(NearbyPanel, { panelLocale, inboxLocale, installLocale })
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
-            { name: 'sidebar.panellist', id: 'dsh-nearby', order: 40, label: '邻座' },
+            { name: 'sidebar.panellist', id: 'dsh-nearby', order: 40, label: () => PANEL_LABELS[panelLocale.getLocale().startsWith('zh') ? 'zh' : 'en'].title },
             PanelIcon,
           ),
         )
