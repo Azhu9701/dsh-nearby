@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFile as execFileCallback } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable, Writable } from 'node:stream'
 import test from 'node:test'
 import { promisify } from 'node:util'
+import { createLibraryStore } from '../library-store.js'
 
 const execFile = promisify(execFileCallback)
 const mobilePrefix = '/api/dsh-nearby/mobile/'
@@ -25,7 +27,7 @@ async function fixtureDirectory(t) {
   return directory
 }
 
-async function startHost(t, directory) {
+async function startHost(t, directory, services = {}) {
   const mockHome = t.mock.method(os, 'homedir', () => directory)
   syncBuiltinESMExports()
   let plugin
@@ -36,8 +38,13 @@ async function startHost(t, directory) {
     syncBuiltinESMExports()
   }
   const routes = new Map()
+  const listeners = new Map()
   const disposers = []
-  const admit = (req) => req.headers.cookie === cookie ? { peer: {} } : { rejection: 401 }
+  function admit(req) {
+    if (req.headers.cookie === cookie) return { peer: { principal: { kind: 'owner' } } }
+    if (req.headers.cookie === 'fixture-share') return { peer: { principal: { kind: 'share' } } }
+    return { rejection: 401 }
+  }
   const brokenGate = { admit() { throw new Error('Connection authentication is unavailable to the plugin') } }
   let gate = { admit }
   let carrierAuth = false
@@ -60,11 +67,17 @@ async function startHost(t, directory) {
   })
   syncBuiltinESMExports()
   try {
+    const available = { pluginManager: manager, skills: { list: async () => skills }, ...services }
     plugin.apply({
-      get: (key) => ({ connection: gate, pluginManager: manager })[key],
+      ...available,
+      get: (key) => key === 'connection' ? gate : available[key],
       effect(register) { disposers.push(register()) },
       inject(keys, apply) {
-        if (keys.includes('skills')) apply({ skills: { list: async () => skills } })
+        if (keys.every((key) => available[key])) return apply(this)
+      },
+      on(event, listener) {
+        listeners.set(event, listener)
+        return () => listeners.delete(event)
       },
       tools: { register() {} },
       webServer: { register(route) { routes.set(route.path, route) } },
@@ -112,9 +125,16 @@ async function startHost(t, directory) {
         method: 'POST', headers: { cookie, 'x-dsh-nearby': '1', 'content-type': 'application/octet-stream' }, body: bytes,
       })
     },
+    uploadLibrary: (name, bytes, options) => {
+      const query = new URLSearchParams({ name, ...options })
+      return fetch(`${origin}${desktopPrefix}library/upload?${query}`, {
+        method: 'POST', headers: { cookie, 'x-dsh-nearby': '1', 'content-type': 'application/octet-stream' }, body: bytes,
+      })
+    },
     bundles,
     changes,
     skills,
+    emit: (event, ...args) => listeners.get(event)?.(...args),
     authenticate(mode) {
       carrierAuth = mode === 'carrier'
       gate = {
@@ -177,7 +197,9 @@ test('keeps the original mobile room protocol and authenticates its routes', asy
   assert.equal((await mobile('install-local-plugin', { id: item.id })).status, 404)
   const desktopState = await expectJson(desktop('state'))
   assert.equal(desktopState.room.code, opened.room.code)
-  assert.equal(desktopState.room.maxFileBytes, 2 * 1024 ** 3)
+  assert.equal(desktopState.maxFileBytes, null)
+  assert.equal(desktopState.room.maxFileBytes, null)
+  assert.equal((await expectJson(desktop('remote-inbox'))).maxFileBytes, null)
   assert.equal(desktopState.room.items.length, 3)
   await expectJson(mobile('close', {}))
   assert.equal((await expectJson(mobile('state'))).room, null)
@@ -278,6 +300,465 @@ test('keeps desktop drafts and private shares bound to their destination', async
   assert.equal((await expectJson(fetch(guest), 410)).error, 'closed')
   assert.equal((await expectJson(desktop('state'))).room.items.length, 0)
   assert.equal((await expectJson(desktop('remote-inbox'))).itemCount, privateItems.length)
+})
+
+test('resumes room, inbox, library, and guest downloads without crossing their access rules', async (t) => {
+  const host = await startHost(t, await fixtureDirectory(t))
+  host.authenticate('carrier')
+  const { desktop, upload, uploadLibrary } = host
+  const { room } = await expectJson(desktop('open', { name: 'File transfers' }))
+  assert.equal((await expectJson(desktop('library/state'))).maxFileBytes, null)
+  const bytes = Buffer.from('0123456789')
+  const share = (await expectJson(upload('room.txt', bytes, room.id))).item
+  const inbox = (await expectJson(upload('inbox.txt', bytes))).item
+  const { item, version } = await expectJson(uploadLibrary('library.txt', bytes, { workspace: 'local' }))
+  const guest = new URL(`/api/room/${room.code}/download/${share.id}`, room.joinUrl)
+  guest.hostname = '127.0.0.1'
+  guest.search = new URL(room.joinUrl).search
+  const roomFile = 'file?' + new URLSearchParams({ id: share.id, roomId: room.id })
+  const inboxFile = 'remote-inbox/file?id=' + inbox.id
+  const libraryFile = 'library/file?' + new URLSearchParams({ id: item.id, versionId: version.id, fileId: version.files[0].id })
+  for (const file of [roomFile, inboxFile, libraryFile]) {
+    assert.equal((await desktop(file, undefined, { cookie: '', range: 'bytes=2-' })).status, 401)
+  }
+  for (const read of [
+    ...[roomFile, inboxFile, libraryFile].map((file) => (headers) => desktop(file, undefined, headers)),
+    (headers) => fetch(guest, { headers }),
+  ]) {
+    const tail = await read({ range: 'bytes=-3' })
+    assert.equal(tail.status, 206)
+    assert.equal(tail.headers.get('accept-ranges'), 'bytes')
+    assert.equal(tail.headers.get('content-range'), 'bytes 7-9/10')
+    assert.equal(await tail.text(), '789')
+    const etag = tail.headers.get('etag')
+    assert.ok(etag)
+    const segment = await read({ range: 'bytes=2-4', 'if-range': etag })
+    assert.equal(segment.status, 206)
+    assert.equal(await segment.text(), '234')
+    const replaced = await read({ range: 'bytes=4-', 'if-range': '"old-file"' })
+    assert.equal(replaced.status, 200)
+    assert.deepEqual(Buffer.from(await replaced.arrayBuffer()), bytes)
+    const outside = await read({ range: 'bytes=10-' })
+    assert.equal(outside.status, 416)
+    assert.equal(outside.headers.get('content-range'), 'bytes */10')
+    assert.equal(await outside.text(), '')
+  }
+  const expired = new URL(guest)
+  expired.search = ''
+  assert.equal((await fetch(expired, { headers: { range: 'bytes=2-' } })).status, 403)
+  await expectJson(desktop('close', { roomId: room.id }))
+  assert.equal((await fetch(guest, { headers: { range: 'bytes=2-' } })).status, 410)
+})
+
+test('limits guest uploads by actual streamed bytes and reports disk write failures', async (t) => {
+  const host = await startHost(t, await fixtureDirectory(t))
+  host.authenticate('carrier')
+  const { desktop, upload, uploadLibrary } = host
+  const { room } = await expectJson(desktop('open', { name: 'Guest transfer checks' }))
+  const guest = new URL(room.joinUrl)
+  const guestRequest = (action, fields = {}, options) => {
+    const url = new URL(`/api/room/${room.code}/${action}`, guest)
+    url.hostname = '127.0.0.1'
+    url.search = guest.search
+    for (const [name, value] of Object.entries(fields)) url.searchParams.set(name, value)
+    return fetch(url, options)
+  }
+  const guestState = async () => await expectJson(guestRequest('state'))
+  const start = (size) => guestRequest('upload-init', {}, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'chunks.txt', size }),
+  })
+  const chunk = (up, i, ...parts) => guestRequest('upload-chunk', { up, i }, {
+    method: 'POST', body: Readable.from(parts.map((part) => Buffer.from(part))), duplex: 'half',
+  })
+  const finish = (up) => guestRequest('upload-finish', { up }, { method: 'POST' })
+  const advertised = await guestState()
+  assert.equal(advertised.room.directUpload, true)
+  assert.equal(advertised.room.maxFileBytes, 2 * 1024 ** 3)
+  await expectJson(start(advertised.room.maxFileBytes + 1), 413)
+  const { uploadId } = await expectJson(start(5))
+  assert.equal((await expectJson(chunk(uploadId, 0, 'abc', 'd'))).received, 4)
+  await expectJson(finish(uploadId), 400)
+  await expectJson(chunk(uploadId, 1, 'ef'), 413)
+  await expectJson(finish(uploadId), 404)
+  assert.equal((await guestState()).items.length, 0)
+
+  const next = (await expectJson(start(5))).uploadId
+  assert.equal((await expectJson(chunk(next, 0, 'ab', 'c'))).received, 3)
+  assert.equal((await expectJson(chunk(next, 1, 'de'))).received, 5)
+  const { item } = await expectJson(finish(next))
+  assert.equal(await (await guestRequest('download/' + item.id)).text(), 'abcde')
+
+  const fs = require('node:fs')
+  const writer = fs.createWriteStream
+  const disk = t.mock.method(fs, 'createWriteStream', (path, options) => {
+    if (!path.endsWith('-full.bin.part')) return writer(path, options)
+    return new Writable({
+      write(_data, _encoding, callback) {
+        callback(Object.assign(new Error('The test volume is full'), { code: 'ENOSPC' }))
+      },
+    })
+  })
+  syncBuiltinESMExports()
+  try {
+    const bytes = 'attachment to a full disk'
+    const guestFailure = guestRequest('upload', { name: 'full.bin' }, { method: 'POST', body: bytes })
+    assert.match((await expectJson(guestFailure, 507)).error, /磁盘空间不足/)
+    const data = Buffer.from(bytes)
+    assert.equal((await expectJson(upload('full.bin', data, room.id), 507)).error, 'disk-full')
+    assert.equal((await expectJson(upload('full.bin', data), 507)).error, 'disk-full')
+    assert.equal((await expectJson(uploadLibrary('full.bin', data, { workspace: 'local' }), 507)).error, 'disk-full')
+  } finally {
+    disk.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal((await guestState()).items.length, 1)
+  assert.equal((await expectJson(desktop('remote-inbox'))).items.length, 0)
+  assert.equal((await expectJson(desktop('library/state'))).events.length, 0)
+})
+
+test('shares only a confirmed library version and selected messages, preserving the private history', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const workspacePath = join(await realpath(directory), 'workshop')
+  const workspace = 'fixture-workspace'
+  const sessionId = 'fixture-workshop-session'
+  const handout = join(workspacePath, 'handout.md')
+  await mkdir(workspacePath)
+
+  const title = 'Workshop planning'
+  const selectedText = 'Please keep the first exercise under ten minutes.'
+  const omittedText = 'This other discussion stays in the session.'
+  const events = [
+    { type: 'session/title', data: { title } },
+    { type: 'user/message', surfaceOp: 'append', data: {
+      id: 'user-1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: omittedText }],
+    } },
+    { type: 'assistant/message', surfaceOp: 'append', data: {
+      turn: 1, step: 1, stream: [], message: {
+        id: 'assistant-1', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: selectedText }],
+      },
+    } },
+  ].map((event, seq) => ({ ...event, seq, time: Date.now() }))
+  const session = { id: sessionId, header: { cwd: workspacePath } }
+  const services = {
+    sessionTitle: { get: () => ({ title }) },
+    workspaceRegistry: { list: () => [{ id: workspace, path: workspacePath, title: 'Workshop', sessionIds: [sessionId] }] },
+    sessionQuery: {
+      async observeSession(id) {
+        assert.equal(id, sessionId)
+        return { header: session, events, [Symbol.dispose]() {} }
+      },
+      async readEvent({ sessionId: id, seq }) {
+        assert.equal(id, sessionId)
+        return { session, target: events.find((event) => event.seq === seq) }
+      },
+    },
+    workspaceFiles: {
+      async scopeOf() { return { cwd: workspacePath } },
+      async stat(_scope, path) { return { absolutePath: path } },
+    },
+    fs: { processPathFromHostPath: (path) => path, resolve: async (path) => path, processPath: (path) => path },
+  }
+  const host = await startHost(t, directory, services)
+  const readLibrary = (path, body, headers) => expectJson(host.desktop('library/' + path, body, headers))
+  assert.equal((await host.desktop('library/state')).status, 403)
+  host.authenticate('carrier')
+  assert.equal((await host.desktop('library/state', undefined, { cookie: '' })).status, 401)
+  assert.equal((await host.desktop('library/state', undefined, { cookie: 'fixture-share' })).status, 403)
+  assert.equal((await host.mobile('library/state')).status, 404)
+  assert.equal((await host.desktop('library/auto', { workspace, enabled: true }, { 'x-dsh-nearby': '' })).status, 403)
+
+  const workspaceState = async () => (await readLibrary('state')).workspaces.find((entry) => entry.id === workspace)
+  assert.equal((await workspaceState()).automatic, true)
+  await readLibrary('auto', { workspace, enabled: false })
+  assert.equal((await workspaceState()).automatic, false)
+  await readLibrary('auto', { workspace, enabled: true })
+  assert.equal((await workspaceState()).automatic, true)
+  const store = createLibraryStore(join(directory, '.dsh', 'storages', 'dsh_nearby', 'library'))
+  const candidate = { workspace, seq: 2, at: events[2].time, title, text: selectedText }
+  await store.recordSuggestion({ ...candidate, key: 'current-session-suggestion', sessionId })
+  await store.recordSuggestion({ ...candidate, key: 'other-session-suggestion', sessionId: 'fixture-other-session' })
+  const scoped = await readLibrary('state?' + new URLSearchParams({ workspace, sessionId }))
+  assert.deepEqual(scoped.suggestions.map(({ sessionId: id }) => id), [sessionId])
+
+  async function deliver(contents, turn) {
+    await writeFile(handout, contents)
+    const seq = events.length
+    const event = { seq, time: Date.now(), type: 'deliverables/presented', data: {
+      turn, callId: 'present-' + turn, files: [{ path: handout, description: 'Workshop handout' }],
+    } }
+    events.push(event)
+    await host.emit('session/event', session, event)
+    await host.emit('session/flush', session)
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const state = await readLibrary('state?' + new URLSearchParams({ workspace, sessionId }))
+      const saved = state.events.find((entry) => entry.source?.seq === seq && entry.versionId)
+      if (saved) return saved
+      await new Promise((resolve) => setTimeout(resolve, 15))
+    }
+    assert.fail('The presented handout did not appear in the library timeline')
+  }
+
+  const firstCopy = '# Workshop handout\nThe original exercise.'
+  const first = await deliver(firstCopy, 1)
+  const manual = await expectJson(host.uploadLibrary('private.txt', Buffer.from('Private attachment')))
+  const mobileState = await expectJson(host.mobile('state'))
+  const { room } = await expectJson(host.desktop('open', { name: 'Workshop room', keepExisting: true }))
+  const messages = [{ sessionId, seq: 2 }]
+  const entries = [{ id: first.itemId, versionId: first.versionId }]
+  const { preview } = await readLibrary('preview', { roomId: room.id, entries, messages })
+  assert.equal(preview.entries[0].version, 1)
+  assert.deepEqual(preview.messages.map(({ text }) => text), [selectedText])
+  assert.equal(preview.room.id, room.id)
+  assert.equal((await expectJson(host.desktop('state'))).room.items.length, 0)
+
+  const revision = await deliver('# Workshop handout\nRevised exercise.', 2)
+  assert.equal(revision.itemId, first.itemId)
+  assert.notEqual(revision.versionId, first.versionId)
+  const [{ item }, retry] = await Promise.all([
+    readLibrary('share', { previewId: preview.id }), readLibrary('share', { previewId: preview.id }),
+  ])
+  assert.equal(item.id, retry.item.id)
+  assert.equal((await expectJson(host.desktop('state'))).room.items.length, 1)
+
+  const invitation = new URL(room.joinUrl)
+  const guest = (path) => {
+    const url = new URL(`/api/room/${room.code}/${path}`, invitation)
+    url.hostname = '127.0.0.1'
+    url.searchParams.set('k', invitation.searchParams.get('k'))
+    return url
+  }
+  const { shared } = await expectJson(fetch(guest('item/' + item.id)))
+  assert.deepEqual(shared.messages.map(({ text }) => text), [selectedText])
+  assert.equal(shared.entries[0].version, 1)
+  const serialized = JSON.stringify(shared)
+  for (const hidden of [sessionId, workspacePath, first.itemId, first.versionId, manual.item.id, omittedText]) {
+    assert.ok(!serialized.includes(hidden))
+  }
+  const { id: fileId } = shared.entries[0].files[0]
+  const download = guest(`download/${item.id}?${new URLSearchParams({ fileId })}`)
+  assert.equal(await (await fetch(download)).text(), firstCopy)
+  assert.equal((await fetch(guest(`download/${item.id}?fileId=${manual.version.files[0].id}`))).status, 404)
+  const target = { hostId: mobileState.hostId, scope: 'room', roomId: room.id }
+  assert.deepEqual((await expectJson(host.mobile(itemPath('item', target, item.id)))).item.shared, shared)
+  const savedOnPhone = await expectJson(host.mobile('download?' + new URLSearchParams({ ...target, id: item.id, fileId })))
+  assert.equal(Buffer.from(savedOnPhone.base64, 'base64').toString(), firstCopy)
+
+  const { preview: stale } = await readLibrary('preview', { roomId: room.id, entries: [{ id: first.itemId, versionId: revision.versionId }] })
+  await expectJson(host.desktop('close', { roomId: room.id }))
+  assert.equal((await fetch(download)).status, 410)
+  assert.equal((await expectJson(host.desktop('library/share', { previewId: stale.id }), 409)).error, 'room-changed')
+  await host.stop()
+
+  const reloaded = await startHost(t, directory, services)
+  reloaded.authenticate('carrier')
+  const { share } = await expectJson(reloaded.desktop('library/history?id=' + item.id))
+  assert.deepEqual(share.snapshot, shared)
+  assert.deepEqual(share.entries, entries)
+  const oldVersion = await expectJson(reloaded.desktop('library/item?' + new URLSearchParams(entries[0])))
+  assert.equal(oldVersion.version.source.sessionId, sessionId)
+  assert.equal(oldVersion.version.source.seq, first.source.seq)
+  const historyFile = await reloaded.desktop('library/history-file?' + new URLSearchParams({ id: item.id, fileId }))
+  assert.equal(await historyFile.text(), firstCopy)
+
+  const { hostId } = await expectJson(reloaded.mobile('state'))
+  const { code } = await expectJson(reloaded.desktop('library/mobile-access', { action: 'issue' }))
+  const { token } = await expectJson(reloaded.mobile('library/unlock', { hostId, code }))
+  const phoneLibrary = (route, fields) => expectJson(reloaded.mobile('library/' + route, { hostId, token, ...fields }))
+  const mobileTimeline = await phoneLibrary('list', { workspace, q: 'Workshop handout' })
+  assert.ok(mobileTimeline.events.some((entry) => entry.shareId === item.id && entry.versionId === first.versionId))
+  assert.ok(mobileTimeline.events.some((entry) => entry.versionId === revision.versionId))
+  const mobileHistory = await phoneLibrary('history', { id: item.id })
+  assert.deepEqual(mobileHistory.share.snapshot, shared)
+  assert.deepEqual(mobileHistory.share.room, { code: room.code, name: room.name })
+  const savedHistory = await phoneLibrary('history-download', { id: item.id, fileId })
+  assert.equal(Buffer.from(savedHistory.base64, 'base64').toString(), firstCopy)
+  const mobileVersion = await phoneLibrary('item', entries[0])
+  assert.equal(mobileVersion.version.source.seq, first.source.seq)
+  assert.deepEqual(mobileVersion.item.versions.map(({ number }) => number).sort(), [1, 2])
+  const oldLibraryFile = await phoneLibrary('download', { ...entries[0], fileId: mobileVersion.version.files[0].id })
+  assert.equal(Buffer.from(oldLibraryFile.base64, 'base64').toString(), firstCopy)
+  for (const privateValue of [sessionId, workspacePath, token]) {
+    assert.ok(!JSON.stringify({ mobileTimeline, mobileHistory, mobileVersion }).includes(privateValue))
+  }
+})
+
+test('requires a separate, revocable mobile grant for the private library', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const host = await startHost(t, directory)
+  const { hostId } = await expectJson(host.mobile('state'))
+  const action = 'library/mobile-access'
+  const issue = { action: 'issue' }
+  assert.equal((await expectJson(host.desktop(action, issue), 403)).error, 'owner-required')
+  host.authenticate('carrier')
+  assert.equal((await host.desktop(action, issue, { cookie: '' })).status, 401)
+  assert.equal((await expectJson(host.desktop(action, issue, { cookie: 'fixture-share' }), 403)).error, 'owner-required')
+  assert.equal((await expectJson(host.desktop(action, issue, { 'x-dsh-nearby': '' }), 403)).error, 'forbidden')
+  assert.equal((await expectJson(host.mobile('library/list', { hostId }), 403)).error, 'library-access-required')
+  assert.equal((await expectJson(host.mobile('library/list'), 405)).error, 'method-not-allowed')
+  assert.equal((await host.mobile('library/save', { hostId })).status, 404)
+
+  const { code: oldCode } = await expectJson(host.desktop(action, issue))
+  const { code, expiresAt } = await expectJson(host.desktop(action, issue))
+  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+  assert.ok(expiresAt > Date.now())
+  const unlock = (value, status = 200) => expectJson(host.mobile('library/unlock', { hostId, code: value }), status)
+  assert.equal((await unlock(oldCode, 403)).error, 'library-code-invalid')
+  const { token } = await unlock(code.toLowerCase().replace('-', ' '))
+  assert.equal((await unlock(code, 403)).error, 'library-code-invalid')
+  assert.equal((await expectJson(host.mobile('library/list', { hostId: 'other-host', token }), 409)).error, 'host-changed')
+  assert.equal((await expectJson(host.mobile('library/list', { hostId, token }, { cookie: 'fixture-share' }), 403)).error, 'owner-required')
+  const variant = (token.endsWith('A') ? 'B' : 'A')
+  assert.equal((await expectJson(host.mobile('library/list', { hostId, token: token.slice(0, -1) + variant }), 403)).error, 'library-access-required')
+  assert.deepEqual((await expectJson(host.mobile('library/list', { hostId, token }))).events, [])
+
+  const { code: rateCode } = await expectJson(host.desktop(action, issue))
+  for (let attempt = 0; attempt < 5; attempt++) await unlock('INVALID', 403)
+  await unlock(rateCode, 403)
+  const { code: expiringCode, expiresAt: expires } = await expectJson(host.desktop(action, issue))
+  const mockClock = t.mock.method(Date, 'now', () => expires)
+  try {
+    await unlock(expiringCode, 403)
+  } finally {
+    mockClock.mock.restore()
+  }
+
+  const { code: additional } = await expectJson(host.desktop(action, issue))
+  const attempts = await Promise.all([1, 2].map(() => host.mobile('library/unlock', { hostId, code: additional })))
+  assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 403])
+  const [accepted, denied] = await Promise.all(attempts.map((res) => res.json()))
+  const secondToken = (accepted.ok ? accepted : denied).token
+  await host.stop()
+
+  const reloaded = await startHost(t, directory)
+  reloaded.authenticate('carrier')
+  const { hostId: currentHost } = await expectJson(reloaded.mobile('state'))
+  assert.deepEqual((await expectJson(reloaded.mobile('library/list', { hostId: currentHost, token }))).events, [])
+  assert.deepEqual((await expectJson(reloaded.mobile('library/list', { hostId: currentHost, token: secondToken }))).events, [])
+  const { code: outstanding } = await expectJson(reloaded.desktop(action, issue))
+  await expectJson(reloaded.desktop(action, { action: 'revoke' }))
+  const rejected = await Promise.all([token, secondToken].map((value) =>
+    expectJson(reloaded.mobile('library/list', { hostId: currentHost, token: value }), 403)))
+  assert.ok(rejected.every(({ error }) => error === 'library-access-required'))
+  assert.equal((await expectJson(reloaded.mobile('library/unlock', { hostId: currentHost, code: outstanding }), 403)).error, 'library-code-invalid')
+  const { code: fresh } = await expectJson(reloaded.desktop(action, issue))
+  const freshGrant = await expectJson(reloaded.mobile('library/unlock', { hostId: currentHost, code: fresh }))
+  const large = await expectJson(reloaded.uploadLibrary('large.bin', Buffer.alloc(8 * 1024 * 1024 + 1)))
+  const result = await expectJson(reloaded.mobile('library/download', {
+    hostId: currentHost, token: freshGrant.token, id: large.item.id, versionId: large.version.id, fileId: large.version.files[0].id,
+  }), 413)
+  assert.equal(result.error, 'too-large')
+})
+
+test('collects original work from one session with the configured model and the owner guard', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const workspacePath = join(await realpath(directory), 'workshop')
+  const workspace = 'collect-workspace'
+  const sessionId = 'collect-workshop-session'
+  const handout = join(workspacePath, 'robot-review.md')
+  const editedBefore = join(workspacePath, 'edited-before-selection.md')
+  const editedDuring = join(workspacePath, 'edited-during-selection.md')
+  const handoutBody = '# Robot workshop\nCheck the fixture before the demonstration.\n'
+  await mkdir(workspacePath)
+  await Promise.all([handout, editedBefore, editedDuring].map((path) => writeFile(path, handoutBody)))
+  const later = new Date(Date.now() + 60_000)
+  await utimes(editedBefore, later, later)
+
+  const note = '# Workshop decision\nReserve the first exercise for an independent fixture review.'
+  const privateMessage = 'A synthetic user message outside the selection.'
+  const events = []
+  const append = (type, data, surfaceOp) => {
+    const seq = events.length
+    events.push({ seq, time: Date.now(), type, data, surfaceOp })
+    return seq
+  }
+  const resultMessage = (text, turn) => append('assistant/message', {
+    turn, message: { id: `assistant-${turn}`, role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text }] },
+  }, 'append')
+  append('session/title', { title: 'Robot workshop' })
+  append('user/message', { id: 'user-1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: privateMessage }] }, 'append')
+  const fileSeq = append('deliverables/presented', { turn: 1, callId: 'collect-file', files: [
+    { path: handout, description: 'Review handout' }, { path: editedBefore }, { path: editedDuring },
+  ] })
+  const noteSeq = resultMessage(note, 1)
+  append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  resultMessage('A synthetic draft from an unfinished turn.', 2)
+  append('turn/end', { turn: 2, reason: { kind: 'aborted' } })
+
+  let selection
+  let malformed = true
+  let calls = 0
+  const services = {
+    workspaceRegistry: { list: () => [{ id: workspace, path: workspacePath, title: 'Workshop', sessionIds: [sessionId] }] },
+    sessionQuery: {
+      async observeSession(id) {
+        assert.equal(id, sessionId)
+        return { header: { id, cwd: workspacePath }, events, [Symbol.dispose]() {} }
+      },
+    },
+    workspaceFiles: {
+      async scopeOf() { return { cwd: workspacePath } },
+      async stat(_scope, path) { return { absolutePath: path } },
+    },
+    fs: { processPathFromHostPath: (path) => path, resolve: async (path) => path, processPath: (path) => path },
+    agentDefaultModel: { currentSelection: () => selection },
+    llm: {
+      async *stream(options) {
+        calls++
+        assert.equal(options.provider, selection.provider)
+        assert.equal(options.model, selection.model)
+        assert.equal(options.tools, undefined)
+        const prompt = options.messages[0].content[0].text
+        for (const hidden of [privateMessage, 'unfinished turn', workspacePath, sessionId, handoutBody]) {
+          assert.ok(!prompt.includes(hidden))
+        }
+        const candidates = JSON.parse(prompt)
+        assert.deepEqual(candidates.map(({ kind }) => kind).sort(), ['file', 'file', 'note'])
+        assert.ok(candidates.some(({ excerpt }) => excerpt === note))
+        assert.ok(!candidates.some(({ title }) => title === 'edited-before-selection.md'))
+        const selected = candidates.map(({ id }) => id)
+        const reply = JSON.stringify({ selected: [...selected, selected[0], 'invented'] })
+        if (!malformed) {
+          await writeFile(editedDuring, 'Replacement made after beginning model selection')
+          await utimes(editedDuring, later, later)
+        }
+        yield { type: 'text-delta', text: malformed ? 'This is not a valid selection.' : reply }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    },
+  }
+  const host = await startHost(t, directory, services)
+  host.authenticate('carrier')
+  const collect = (headers) => host.desktop('library/collect', { sessionId }, headers)
+  const timeline = () => expectJson(host.desktop('library/state?' + new URLSearchParams({ sessionId })))
+  assert.equal((await timeline()).collectionAvailable, false)
+  assert.equal((await expectJson(collect(), 503)).error, 'collect-model-unavailable')
+  selection = { provider: 'fixture-provider', model: 'fixture-model' }
+  assert.equal((await timeline()).collectionAvailable, true)
+  assert.equal((await collect({ cookie: 'fixture-share' })).status, 403)
+  assert.equal((await collect({ 'x-dsh-nearby': '' })).status, 403)
+  assert.equal((await host.mobile('library/collect', { sessionId })).status, 404)
+  assert.equal(calls, 0)
+
+  assert.equal((await expectJson(collect(), 502)).error, 'collect-model-failed')
+  assert.deepEqual((await timeline()).events, [])
+  malformed = false
+  const result = await expectJson(collect())
+  assert.deepEqual([result.scanned, result.imported, result.skipped, result.unavailable], [3, 2, 0, 1])
+  const { events: saved } = await timeline()
+  const entry = (seq) => saved.find(({ source }) => source.seq === seq)
+  const detail = ({ itemId, versionId }) => expectJson(host.desktop('library/item?' + new URLSearchParams({ id: itemId, versionId })))
+  const savedNote = await detail(entry(noteSeq))
+  assert.equal(savedNote.version.text, note)
+  assert.equal(savedNote.version.source.sessionId, sessionId)
+  const savedFile = await detail(entry(fileSeq))
+  assert.equal(savedFile.version.source.fileIndex, 0)
+  const download = 'library/file?' + new URLSearchParams({
+    id: savedFile.item.id, versionId: savedFile.version.id, fileId: savedFile.version.files[0].id,
+  })
+  assert.equal(await (await host.desktop(download)).text(), handoutBody)
+  assert.equal((await expectJson(collect())).scanned, 0)
+  assert.equal(calls, 2)
+  assert.equal((await expectJson(host.desktop('state'))).room, null)
 })
 
 test('pinned shares reach one host, survive reload and stay out of guest rooms', async (t) => {
@@ -405,7 +886,7 @@ async function zipFixture(t, files, link = false) {
 test('manages room settings, participants and prompt receipts from the paired extension', async (t) => {
   const { mobile, desktop } = await startHost(t, await fixtureDirectory(t))
   const { hostId, features } = await expectJson(mobile('state'))
-  assert.deepEqual(features, { manage: true, roomDetails: true })
+  assert.deepEqual(features, { manage: true, roomDetails: true, library: true, desktopUnlimitedFiles: true })
   const before = Date.now()
   await expectJson(mobile('open', { hostId, hostName: 'Share host', name: 'Studio', minutes: 35 }))
   const { room } = await expectJson(mobile('state'))

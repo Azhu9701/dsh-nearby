@@ -53,7 +53,7 @@ test('lists curated screenshots that exist inside the repository', () => {
 
 test('keeps the guest page and the locale metadata in the package', () => {
   const manifest = read('package.json')
-  for (const required of ['guest.html', 'client.js', 'index.js', 'icon.svg']) {
+  for (const required of ['guest.html', 'client.js', 'index.js', 'icon.svg', 'library-store.js', 'library-sessions.js', 'library-collector.js', 'library-api.js']) {
     assert.ok(manifest.files.includes(required), `${required} must ship in the package`)
   }
   for (const file of ['locale/zh.json', 'locale/en.json']) {

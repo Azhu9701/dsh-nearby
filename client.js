@@ -14,11 +14,13 @@ window.__ModuleLoader__.load({
     const API = '/dsh-nearby/api'
     const INBOX = '/remote-inbox'
     const INSTALL_REQUESTS = '/install-requests'
-    const MAX_INBOX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
-    const MAX_ROOM_RELAY_UPLOAD_BYTES = 95 * 1024 * 1024
+    const LIBRARY = '/library'
+    const PANEL_ID = 'dsh-nearby'
+    const LEGACY_ROOM_RELAY_UPLOAD_BYTES = 95 * 1024 * 1024
     const PANEL_LOCALE = 'dsh-nearby.panel'
     const INBOX_LOCALE = 'dsh-nearby.inbox'
     const INSTALL_LOCALE = 'dsh-nearby.installRequests'
+    const LIBRARY_LOCALE = 'dsh-nearby.library'
     function dictionaries(messages) {
       const entries = Object.entries(messages)
       return {
@@ -87,11 +89,12 @@ window.__ModuleLoader__.load({
       retryQr: ['重试二维码', 'Retry QR code'],
       loadingQr: ['正在加载二维码…', 'Loading QR code…'],
       localLink: ['本机预览链接', 'Local preview link'],
+      lanLink: ['局域网直传链接', 'Direct LAN link'],
       localOnly: ['这台电脑只有本机地址。访客可以通过跨网络邀请加入。', 'This computer only has a loopback address. Use a cross-network link to invite guests.'],
       copyInvite: ['复制邀请文案', 'Copy invitation'],
       inviteText: ['来邻座房间', 'Join my NextSeat room'],
       relay: ['跨网络邀请', 'Cross-network invite'],
-      relayDescription: ['开启后，持有外网链接的访客可以进房。单个文件最多 95 MiB。', 'Guests can join from other networks with the public link. Up to 95 MiB per file.'],
+      relayDescription: ['外网访客可用跨网络链接进房。同一局域网的访客可用局域网链接直传。', 'Guests on other networks can use the cross-network link. Guests on the same LAN can transfer directly with the LAN link.'],
       relayLink: ['跨网络邀请链接', 'Cross-network invite link'],
       relayStarting: ['正在启动访客线路…', 'Starting cross-network access…'],
       relayFailed: ['访客线路未能启动。', 'Could not start cross-network access.'],
@@ -117,6 +120,7 @@ window.__ModuleLoader__.load({
       sentInbox: ['已发到收件箱', 'Sent to the inbox'],
       sendError: ['发送失败，请重试。', 'Could not send. Try again.'],
       fileLimit: ['单文件上限', 'File size limit'],
+      fileStorageLimit: ['可上传的文件大小取决于这台电脑的可用存储空间。', 'File size depends on the available storage on this computer.'],
       fileTooLarge: ['文件超过单文件上限', 'The file exceeds the size limit of'],
       cardTitle: ['标题', 'Title'],
       cardTags: ['标签', 'Tags'],
@@ -168,7 +172,8 @@ window.__ModuleLoader__.load({
       loadError: ['读不到电脑收件箱。', 'Could not load the computer inbox.'],
       authRequired: ['连接未获授权，请重新登录或连接这台电脑。', 'Access denied. Sign in or reconnect to this computer.'],
       empty: ['收件箱还是空的', 'The inbox is empty'],
-      uploadTooLarge: ['文件超过 2 GiB 上限', 'The file exceeds the 2 GiB limit'],
+      uploadRequestTooLarge: ['当前连接限制了上传大小。请直接在接收电脑上打开邻座再试。', 'This connection limits upload size. Try opening NextSeat directly on the receiving computer.'],
+      diskFull: ['这台电脑的可用存储空间不足。', 'There is not enough storage space on this computer.'],
       uploadFull: ['收件箱已满', 'The inbox is full'],
       uploadError: ['上传失败', 'Upload failed'],
       uploadInterrupted: ['上传中断', 'Upload interrupted'],
@@ -253,6 +258,139 @@ window.__ModuleLoader__.load({
       failedPackage: ['失败的项目', 'Failed package'],
       restart: ['重启 DSH 后生效。', 'Restart DSH to apply the changes.'],
     })
+    const LIBRARY_LABELS = dictionaries({
+      title: ['资料库', 'Library'],
+      private: ['本机私有资料库', 'Private library on this computer'],
+      mobileAccess: ['手机访问', 'Phone access'],
+      mobileAccessDescription: ['使用授权码的手机可在 App 内浏览和下载这台电脑的私有资料。你可以随时撤销访问。', 'The phone that uses the code can browse and download this computer’s private library in the app. You can revoke access anytime.'],
+      mobileAccessInstructions: ['在手机 App 选中这台电脑，打开「邻座 → 资料库」，输入授权码。', 'In the phone app, select this computer, open NextSeat → Library, and enter the code.'],
+      mobileAccessLifetime: ['授权码只能使用一次，有效期 10 分钟。', 'The code works once and expires after 10 minutes.'],
+      mobileAccessIssue: ['生成授权码', 'Generate access code'],
+      mobileAccessReplace: ['生成新授权码', 'Generate a new code'],
+      mobileAccessIssuing: ['正在生成授权码…', 'Generating access code…'],
+      mobileAccessCode: ['手机访问授权码', 'Phone access code'],
+      mobileAccessExpires: ['到期时间 {time}', 'Expires at {time}'],
+      mobileAccessExpired: ['授权码已过期，可以生成新码。', 'The access code expired. You can generate a new one.'],
+      mobileAccessCopy: ['复制授权码', 'Copy access code'],
+      mobileAccessIssueError: ['无法生成授权码，请重试。', 'Could not generate an access code. Try again.'],
+      mobileAccessRevoke: ['撤销所有手机访问', 'Revoke all phone access'],
+      mobileAccessRevokeHint: ['所有已授权的手机将无法继续访问资料库，未使用的授权码也会失效。', 'All authorized phones will lose library access, and any unused access code will expire.'],
+      mobileAccessRevokeConfirm: ['确认撤销', 'Confirm revocation'],
+      mobileAccessRevoking: ['正在撤销手机访问…', 'Revoking phone access…'],
+      mobileAccessRevoked: ['已撤销所有手机访问，未使用的授权码已失效。', 'All phone access was revoked and any unused code has expired.'],
+      mobileAccessRevokeError: ['无法撤销手机访问，请重试。', 'Could not revoke phone access. Try again.'],
+      timeline: ['资料时间线', 'Library timeline'],
+      search: ['搜索资料、正文或标签', 'Search library content or tags'],
+      workspace: ['工作区', 'Workspace'],
+      workspaces: ['所有工作区', 'All workspaces'],
+      local: ['本机资料', 'This computer'],
+      collection: ['合集', 'Collection'],
+      collections: ['所有合集', 'All collections'],
+      session: ['会话', 'Conversation'],
+      sessions: ['所有会话', 'All conversations'],
+      thisSession: ['本会话资料', 'Conversation library'],
+      shareSession: ['分享到邻座', 'Share to NextSeat'],
+      collect: ['一键收集', 'Collect from conversation'],
+      collecting: ['正在筛选并收集…', 'Selecting and collecting…'],
+      collectHelp: ['一键收集说明', 'About conversation collection'],
+      collectHint: ['一键收集会把本会话的近期成果摘录交给 DSH 配置的模型筛选。邻座将选中的原文和交付文件保存到本机。', 'Your configured DSH model reviews excerpts of recent work. NextSeat saves the selected originals and delivered files locally.'],
+      collectEmpty: ['近期没有待收集的资料。', 'No recent material to collect.'],
+      collectNoSelection: ['这次没有筛选到适合入库的资料。', 'No material was selected for the library.'],
+      collectSaved: ['已收集 {count} 份资料。', 'Saved {count} to the library.'],
+      collectPartial: ['有 {count} 份资料已变化或无法读取。', '{count} changed or could not be read.'],
+      collectModelUnavailable: ['请在 DSH 中配置可用的默认模型，然后重试。', 'Set an available default model in DSH and try again.'],
+      collectModelFailed: ['模型未能完成筛选，请重试。', 'The model could not complete the selection. Try again.'],
+      collectBusy: ['另一项收集正在进行，请稍后再试。', 'A collection is already running. Try again shortly.'],
+      collectMissing: ['读不到这个会话。', 'This conversation is unavailable.'],
+      collectError: ['收集失败，请重试。', 'Could not collect. Try again.'],
+      saveAssistant: ['保存回复到资料库', 'Save reply to library'],
+      automatic: ['自动归档', 'Auto-archive'],
+      automaticHint: ['工作区默认开启。开启时保存后续交付的文件，符合条件的回复进入待保存列表。', 'On by default for workspaces. When enabled, new deliverables are saved and eligible replies are suggested.'],
+      automaticUnavailable: ['当前无法连接会话归档服务。', 'Conversation archiving is unavailable.'],
+      add: ['添加资料', 'Add to library'],
+      archive: ['存到资料库', 'Save to library'],
+      fromLibrary: ['从资料库选', 'Choose from library'],
+      saved: ['已保存', 'Saved'],
+      revised: ['已编辑', 'Edited'],
+      shared: ['已分享', 'Shared'],
+      'library-share': ['资料分享', 'Library share'],
+      save: ['保存', 'Save'],
+      saving: ['正在保存…', 'Saving…'],
+      saveError: ['保存失败，请重试。', 'Could not save. Try again.'],
+      invalid: ['请检查标题、链接、标签或合集。', 'Check the title, link, tags, or collections.'],
+      tooLarge: ['内容或文件超过资料库上限。', 'The content or file exceeds the library size limit.'],
+      quota: ['资料库存储空间不足。', 'The library is out of storage space.'],
+      missingItem: ['这份资料或版本已找不到。', 'This item or version is no longer available.'],
+      loadError: ['读不到资料库。', 'Could not load the library.'],
+      empty: ['还没有资料', 'Your library is empty'],
+      emptyHint: ['添加资料，或把会话、房间和收件箱里的内容存进来。', 'Add something or save content from a conversation, room, or inbox.'],
+      older: ['加载更早的记录', 'Load earlier events'],
+      edit: ['编辑最新版本', 'Edit latest version'],
+      saveVersion: ['保存新版本', 'Save new version'],
+      versions: ['历史版本', 'Version history'],
+      version: ['版本', 'Version'],
+      versionChoose: ['选择版本', 'Choose a version'],
+      itemTitle: ['标题', 'Title'],
+      tags: ['标签', 'Tags'],
+      tagHint: ['用逗号分隔', 'Separate with commas'],
+      kind: ['资料类型', 'Type'],
+      note: ['笔记', 'Note'],
+      link: ['链接', 'Link'],
+      file: ['文件', 'File'],
+      card: ['提示词', 'Prompt card'],
+      message: ['会话消息', 'Conversation message'],
+      source: ['来源', 'Source'],
+      sourceQuote: ['原话', 'Source quote'],
+      browseSession: ['打开原会话', 'Open original conversation'],
+      sourceUnavailable: ['原会话已无法打开。', 'The original conversation is unavailable.'],
+      body: ['正文', 'Content'],
+      url: ['链接地址', 'Link URL'],
+      files: ['附件', 'Attachments'],
+      replaceFile: ['选择替换文件', 'Choose replacement file'],
+      audience: ['房间访客可见', 'Visible to room guests'],
+      target: ['分享到房间', 'Share to room'],
+      roomRequired: ['请先开放一个房间。', 'Open a room first.'],
+      openRoom: ['前往房间', 'Go to room'],
+      preview: ['预览分享', 'Preview share'],
+      makePreviewError: ['无法预览这次分享。', 'Could not preview this share.'],
+      expired: ['预览已过期，请重新预览。', 'The preview expired. Preview again.'],
+      shareError: ['分享失败，请重试。', 'Could not share. Try again.'],
+      confirm: ['确认发到房间', 'Confirm and send'],
+      includeSource: ['附上原话', 'Include source quote'],
+      shareAttachments: ['添加资料库附件', 'Add attachments from library'],
+      messages: ['已完成的消息', 'Finalized messages'],
+      selectAll: ['全选当前可读消息', 'Select all available messages'],
+      selected: ['已选', 'Selected'],
+      addToShare: ['加入分享', 'Add to share'],
+      noMessages: ['本会话还没有可分享的消息。', 'There are no shareable messages in this conversation.'],
+      sessionError: ['读不到本会话的已完成消息。', 'Could not load finalized messages for this conversation.'],
+      user: ['用户', 'User'],
+      assistant: ['助手', 'Assistant'],
+      suggested: ['待保存的会话内容', 'Suggested conversation content'],
+      ignore: ['忽略', 'Dismiss'],
+      ignoreError: ['忽略失败，请重试。', 'Could not dismiss. Try again.'],
+      back: ['返回修改', 'Back to selection'],
+      historyError: ['读不到当时分享的内容。', 'Could not load the shared snapshot.'],
+      fromDate: ['起始日期', 'Start date'],
+      toDate: ['结束日期', 'End date'],
+      noMatches: ['没有匹配的记录', 'No matching events'],
+      reset: ['清除筛选', 'Clear filters'],
+      removeSelection: ['移除所选资料', 'Remove selected item'],
+      attachmentOnly: ['预览中仅列出文件名和大小。', 'The preview lists file names and sizes.'],
+      titleDefault: ['留空使用文件名', 'Leave blank to use the filename'],
+      saveDeliverable: ['保存交付文件到资料库', 'Save deliverable to library'],
+      selectionLimit: ['一次可分享 24 份资料和 80 条消息。请减少所选内容。', 'A share can include up to 24 items and 80 messages. Select fewer items or messages.'],
+      shareTooLarge: ['分享正文超过上限。请减少资料或消息。', 'The share is too large. Select fewer items or messages.'],
+      discardQuestion: ['放弃这次编辑或选择？', 'Discard these changes or selections?'],
+      keepEditing: ['继续', 'Continue editing'],
+      discard: ['放弃', 'Discard'],
+      olderMessages: ['加载更早的消息', 'Load earlier messages'],
+      historyLimited: ['只显示当前可读的消息。', 'Only available messages are shown.'],
+      messageTooLong: ['这条消息超过分享上限，这里只显示节选。', 'This message is too long to share. An excerpt is shown.'],
+      selectAllUnavailable: ['可选消息超过一次分享上限，请分次选择。', 'The available messages exceed the share limit. Select a smaller set.'],
+      sourceUnlocated: ['已打开原会话，但未能定位到原文。', 'The conversation is open. The exact source could not be located.'],
+    })
+
     const INBOX_KINDS = {
       file: { icon: 'file', save: 'saveFile' },
       skill: { icon: 'skill', save: 'saveSkill' },
@@ -320,7 +458,7 @@ window.__ModuleLoader__.load({
         for (const entry of files) {
           const { id, file } = entry
           if (active.current.has(id)) continue
-          const error = file.size > maxBytes ? tooLarge : ''
+          const error = Number.isFinite(maxBytes) && file.size > maxBytes ? tooLarge : ''
           const upload = { id, key, roomId, name: file.name, pct: 0, error }
           setUploads((current) => [...current, upload])
           if (error) continue
@@ -350,7 +488,7 @@ window.__ModuleLoader__.load({
               // A proxy may return an error page instead of JSON.
             }
             if (xhr.status < 200 || xhr.status >= 300 || data?.ok !== true) {
-              fail(errorText(data?.error || data?.detail, xhr.status))
+              fail(errorText(data, xhr.status))
               return
             }
             active.current.delete(id)
@@ -398,6 +536,12 @@ window.__ModuleLoader__.load({
         i += 1
       }
       return (i === 0 ? v : v.toFixed(v >= 10 ? 0 : 1)) + ' ' + units[i]
+    }
+
+    function fileUploadHint(maxBytes, t) {
+      if (maxBytes === null) return t('fileStorageLimit')
+      if (Number.isFinite(maxBytes)) return t('fileLimit') + ' ' + fmtSize(maxBytes, true)
+      return ''
     }
 
     function fmtLeft(ms, t, withSeconds = true) {
@@ -631,6 +775,58 @@ window.__ModuleLoader__.load({
       .dn-relay > div { display: grid; gap: 7px; margin-top: 7px; }
       .dn-path { font-size: 12px; overflow-wrap: anywhere; }
       .dn-copy-buffer { position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none; }
+      .dn-library-scroll {
+        min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+      }
+      .dn-library-inner { display: grid; align-content: start; gap: 18px; padding-block: 16px 30px; }
+      .dn-library-controls { display: grid; gap: 9px; }
+      .dn-library-filters {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 8px;
+      }
+      .dn-library-filters .dn-select, .dn-library-filters .dn-input { min-height: 37px; }
+      .dn-library-auto { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; }
+      .dn-library-auto label { align-items: center; font-size: 13px; }
+      .dn-library-auto input { width: 16px; height: 16px; margin: 0; }
+      .dn-library-collect { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; }
+      .dn-library-mobile-code {
+        flex: 1 1 12em; font-family: ui-monospace, monospace; font-size: 20px; font-weight: 650; letter-spacing: .08em;
+      }
+      .dn-library-mobile-access .dn-btn[aria-disabled=true] { opacity: .52; cursor: default; }
+      .dn-library-mobile-revoke { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 10px; }
+      .dn-library-mobile-revoke .dn-status { margin-top: 8px; }
+      .dn-library-day { display: grid; gap: 5px; margin: 0; }
+      .dn-library-days { display: grid; gap: 12px; }
+      .dn-library-events {
+        list-style: none; margin: 0; padding: 0; border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 12px; background: var(--dsw-alias-bg-layer-1);
+      }
+      .dn-library-events li + li { border-top: 1px solid var(--dsw-alias-border-l1); }
+      .dn-library-event {
+        display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px;
+        border: 0; margin: 0; padding: 9px 11px; width: 100%; color: inherit; font: inherit;
+        text-align: start; background: transparent; cursor: pointer; border-radius: 10px;
+      }
+      .dn-library-event:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-library-event:focus-visible { outline-offset: -2px; }
+      .dn-library-event .dn-mark { width: 30px; height: 30px; }
+      .dn-library-event .dn-meta { font-variant-numeric: tabular-nums; }
+      .dn-library-heading { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+      .dn-library-quote {
+        margin: 0; padding: 5px 10px; border-inline-start: 3px solid var(--dsw-alias-border-l2);
+        color: var(--dsw-alias-label-secondary); white-space: pre-wrap; overflow-wrap: anywhere;
+      }
+      .dn-library-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      .dn-library-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; overflow-wrap: anywhere; }
+      .dn-library-files li .dn-btn { max-width: 100%; text-align: start; }
+      .dn-library-picker-item { display: grid; align-items: stretch; gap: 5px; cursor: default; }
+      .dn-library-picker-item:hover { background: transparent; }
+      .dn-library-message { align-items: start; }
+      .dn-library-message small { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .dn-library-message input { margin-top: 4px; }
+      .dn-library-snapshot { display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; }
+      .dn-library-snapshot h3 { margin: 0; }
+      .dn-library-snapshot section { display: grid; gap: 6px; }
+      .dn-library-link { color: var(--dsw-alias-brand-primary); overflow-wrap: anywhere; }
       @container (max-width: 650px) {
         .dn-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
         .dn-rail {
@@ -638,7 +834,7 @@ window.__ModuleLoader__.load({
           border-inline-end: 0; border-bottom: 1px solid var(--dsw-alias-border-l2);
         }
         .dn-device { display: none; }
-        .dn-destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .dn-destinations { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .dn-nav-btn { gap: 4px; padding: 5px; }
         .dn-nav-btn .dn-mark { width: 26px; height: 26px; }
         .dn-rail-action { margin: 0; align-self: stretch; width: auto; }
@@ -672,6 +868,11 @@ window.__ModuleLoader__.load({
     const ICONS = {
       room: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-4M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 3a4 4 0 0 1 0 8',
       inbox: 'm4 4-2 9v6a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-6l-2-9ZM2 13h6l2 3h4l2-3h6',
+      library: 'M4 4h4v16H4zm4 0h4v16H8zm6 1 4-1 4 15-4 1zM4 8h8',
+      collect: 'M4 4h16l-6 7v5h-4v-5zM4 19v2h16v-2',
+      info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-8h.01',
+      link: 'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m0 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2',
+      message: 'M4 4h16v12H9l-5 4zm4 5h8m-8 3h5',
       desktop: 'M3 4h18v13H3zM12 17v4m-4 0h8',
       join: 'M10 3H4v18h6m-2-9h14m-4-4 4 4-4 4',
       file: 'M14 2H5v20h14V7zM14 2v6h5M8 12h8m-8 4h8',
@@ -685,6 +886,7 @@ window.__ModuleLoader__.load({
       close: 'm6 6 12 12M18 6 6 18',
       more: 'M5 12h.01M12 12h.01M19 12h.01',
       send: 'M4 12h15m-6-6 6 6-6 6',
+      check: 'm5 12 5 5 9-10',
       download: 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
       refresh: 'M20 11a8 8 0 1 0-2 6m2-12v6h-6',
     }
@@ -807,7 +1009,7 @@ window.__ModuleLoader__.load({
       return item?.card?.body ?? item?.pack?.code ?? item?.text
     }
 
-    function ContentEntry({ item, roomId, isInbox, locale, t, labels, actions }) {
+    function ContentEntry({ item, roomId, isInbox, locale, t, labels, library, actions }) {
       const [details, setDetails] = useState(null)
       const [expanded, setExpanded] = useState(false)
       const [confirming, setConfirming] = useState(false)
@@ -817,9 +1019,12 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const contentId = useId()
       const confirmId = useId()
-      const kind = Object.hasOwn(INBOX_KINDS, item.kind) ? item.kind : 'share'
-      const type = INBOX_KINDS[kind] || {}
-      const title = item.title || item.name || t(kind)
+      const isLibraryShare = item.kind === 'library-share'
+      const canArchive = Object.hasOwn(INBOX_KINDS, item.kind)
+      const kind = canArchive || isLibraryShare ? item.kind : 'share'
+      const type = isLibraryShare ? { icon: 'library', readable: true } : INBOX_KINDS[kind] || {}
+      const kindLabel = isLibraryShare ? library(kind) : t(kind)
+      const title = item.title || item.name || kindLabel
       const own = item.dir === 'to-guests' || item.dir === 'from-host'
       const author = own ? labels('me') : item.from || (isInbox ? t('device') : labels('guest'))
       const base = isInbox ? INBOX : ''
@@ -856,7 +1061,7 @@ window.__ModuleLoader__.load({
         }
         await perform('read', t('readError'), async () => {
           const result = await call(base + '/item' + query)
-          if (typeof getText(result.item) !== 'string') throw new Error('bad-response')
+          if (isLibraryShare ? !result.item?.shared : typeof getText(result.item) !== 'string') throw new Error('bad-response')
           setDetails(result.item)
           setExpanded(true)
         })
@@ -909,6 +1114,10 @@ window.__ModuleLoader__.load({
         variant: 'small naked', disabled: !!pending, 'aria-expanded': expanded, 'aria-controls': contentId,
         onClick: toggleDetails,
       }, t(pending === 'read' ? 'reading' : expanded ? 'hide' : 'view'))
+      const archiveButton = canArchive ? h(Button, {
+        variant: 'small', disabled: !!pending, 'aria-haspopup': 'dialog',
+        onClick: () => actions.archive({ item, bucket: isInbox ? 'inbox' : 'room', roomId: isInbox ? undefined : roomId }),
+      }, library('archive')) : null
       const removeButton = isInbox ? h(Button, {
         variant: 'small naked', disabled: !!pending, 'aria-expanded': confirming, 'aria-controls': confirmId,
         onClick: () => setConfirming(!confirming),
@@ -919,7 +1128,10 @@ window.__ModuleLoader__.load({
           h(Button, { variant: 'small danger', disabled: !!pending, onClick: remove }, t('confirmRemove')),
         ),
       ) : null
-      const extra = h('div', { id: contentId, hidden: !expanded }, expanded ? h(React.Fragment, null,
+      const extra = h('div', { id: contentId, hidden: !expanded }, expanded && isLibraryShare
+        ? h(LibrarySnapshot, { snapshot: details.shared, t: library, labels: t, locale,
+          getHref: (fileId) => API + base + '/file' + query + '&' + new URLSearchParams({ fileId }),
+        }) : expanded ? h(React.Fragment, null,
         details?.card?.author ? h('div', { className: 'dn-meta' }, t('author') + ' ' + details.card.author) : null,
         h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, kind === 'pack' ? h('code', null, text) : text),
         h('div', { className: 'dn-acts' },
@@ -938,11 +1150,11 @@ window.__ModuleLoader__.load({
             !expanded ? h('p', { className: 'dn-note' }, preview || t('note'), item.truncated && '…') : null,
             h('div', { className: 'dn-acts' },
               item.truncated ? more : h(Button, { variant: 'small naked', onClick: copyFull, disabled: typeof text !== 'string' }, t('copy')),
-              removeButton,
+              archiveButton, removeButton,
             ),
             extra, confirmRemoval, errorNode,
           )
-        : h(Attachment, { glyph: type.icon || 'file', title, meta: [t(kind), type.save && fmtSize(item.size)].filter(Boolean).join(' · '), action: download },
+        : h(Attachment, { glyph: type.icon || 'file', title, meta: [kindLabel, type.save && fmtSize(item.size)].filter(Boolean).join(' · '), action: download },
             !expanded && preview ? h('p', { className: 'dn-snippet' }, preview) : null,
             tags?.length ? h('div', { className: 'dn-tags' }, tags.map((tag, index) => h('span', { className: 'dn-badge', key: index }, tag))) : null,
             h('div', { className: 'dn-acts dn-attachment-controls' },
@@ -962,7 +1174,7 @@ window.__ModuleLoader__.load({
               !isInbox && (kind === 'skill' || kind === 'file' && /\.zip$/i.test(item.name || '')) ? h(Button, {
                 variant: 'small', disabled: !!pending, onClick: () => install('/install-skill'),
               }, labels('installSkill')) : null,
-              removeButton,
+              archiveButton, removeButton,
             ),
             extra, confirmRemoval, errorNode,
           ),
@@ -1044,10 +1256,38 @@ window.__ModuleLoader__.load({
       }, h('div', { className: 'dn-inner dn-stream-body' }, children))
     }
 
-    function Sheet({ title, name, onDismiss, closeLabel, children }) {
+    const SheetDismiss = React.createContext(null)
+
+    function useSheetDismiss(busy, dirty) {
+      const controls = React.useContext(SheetDismiss)
+      const report = controls?.report
+      useLayoutEffect(() => {
+        report?.({ busy, dirty })
+        return () => report?.(null)
+      }, [report, busy, dirty])
+      return controls?.request
+    }
+
+    function Sheet({ title, name, onDismiss, closeLabel, dismissLabels, children }) {
       const ref = useRef(null)
       const titleId = useId()
       const closeRef = useRef(null)
+      const keepRef = useRef(null)
+      const previousFocus = useRef(null)
+      const [guard, setGuard] = useState(null)
+      const [discard, setDiscard] = useState(null)
+      function request(next = onDismiss) {
+        if (guard?.busy || discard) return
+        if (dismissLabels && guard?.dirty) {
+          previousFocus.current = document.activeElement
+          setDiscard(() => next)
+          return
+        }
+        next()
+      }
+      function keep() {
+        setDiscard(null)
+      }
       useLayoutEffect(() => {
         const dialog = ref.current
         dialog.showModal()
@@ -1057,14 +1297,31 @@ window.__ModuleLoader__.load({
         const target = ref.current.querySelector('[data-initial-focus]') || closeRef.current
         target?.focus({ preventScroll: true })
       }, [name])
+      useLayoutEffect(() => {
+        if (discard) keepRef.current?.focus({ preventScroll: true })
+        else if (previousFocus.current) {
+          previousFocus.current.focus({ preventScroll: true })
+          previousFocus.current = null
+        }
+      }, [discard])
       return h('dialog', {
         ref, className: 'dn-dialog', 'data-sheet': name, 'aria-labelledby': titleId,
-        onCancel: (event) => { event.preventDefault(); onDismiss() },
+        onCancel: (event) => { event.preventDefault(); if (discard) keep(); else request() },
       },
         h('div', { className: 'dn-dialog-head' }, h('h2', { id: titleId }, title),
-          h('button', { ref: closeRef, type: 'button', className: 'dn-btn naked icon', 'aria-label': closeLabel, onClick: onDismiss }, h(Icon, { name: 'close' })),
+          h('button', { ref: closeRef, type: 'button', className: 'dn-btn naked icon', 'aria-label': closeLabel,
+            disabled: guard?.busy || Boolean(discard), onClick: () => request(),
+          }, h(Icon, { name: 'close' })),
         ),
-        h('div', { className: 'dn-dialog-body' }, children),
+        discard ? h('div', { className: 'dn-dialog-body' },
+          h(Notice, null, dismissLabels('discardQuestion'), h('div', { className: 'dn-acts' },
+            h(Button, { ref: keepRef, variant: 'primary', onClick: keep }, dismissLabels('keepEditing')),
+            h(Button, { onClick: discard }, dismissLabels('discard')),
+          )),
+        ) : null,
+        h('div', { className: 'dn-dialog-body', hidden: Boolean(discard) },
+          dismissLabels ? h(SheetDismiss.Provider, { value: { report: setGuard, request } }, children) : children,
+        ),
       )
     }
 
@@ -1088,6 +1345,7 @@ window.__ModuleLoader__.load({
     function operationError(error, t, inbox, fallback) {
       if (isAccessDenied(error.status)) return inbox('authRequired')
       const code = error.code || error.message
+      if (code === 'disk-full') return inbox('diskFull')
       if (code === 'inbox-full') return inbox('uploadFull')
       if (code === 'room-changed' || code === 'no-room') return t('roomChanged')
       if (code === 'room-already-open' || code === 'room-opening') return t('roomAlreadyOpen')
@@ -1205,7 +1463,7 @@ window.__ModuleLoader__.load({
       ))
     }
 
-    function AttachmentPicker({ target, t, uploadHint, onFiles, select }) {
+    function AttachmentPicker({ target, t, library, uploadHint, onFiles, select }) {
       const picker = useRef(null)
       const options = [
         ['file', 'file', t('attachFile'), uploadHint],
@@ -1214,6 +1472,7 @@ window.__ModuleLoader__.load({
         ['pack', 'pack', t('attachPack')],
         ['plugin', 'plugin', t('attachPlugin')],
       ]
+      if (target.roomId) options.push(['library-share', 'library', library('fromLibrary')])
       return h(React.Fragment, null,
         h('small', { className: 'dn-audience' }, h(Icon, { name: target.roomId ? 'room' : 'lock', size: 15 }),
           t(target.roomId ? 'roomAudience' : 'inboxAudience'),
@@ -1381,7 +1640,7 @@ window.__ModuleLoader__.load({
       const enabled = relay?.state === 'up' || relay?.state === 'starting'
       const relayAction = useAction()
       const [relayOpen, setRelayOpen] = useState(enabled)
-      const localUrls = room.urls || []
+      const localUrls = (room.urls || []).filter(({ iface }) => !['relay', 'tunnel'].includes(iface))
       const localOnly = localUrls.length === 1 && localUrls[0].local
       return h(React.Fragment, null,
         h('div', { className: 'dn-qr-row' },
@@ -1395,7 +1654,10 @@ window.__ModuleLoader__.load({
             : qr.error ? h(Button, { variant: 'small', onClick: qr.retry }, t('retryQr'))
               : h('small', { role: 'status' }, t('loadingQr')),
         ),
-        ...localUrls.map(({ url, local, iface }) => h(LinkRow, { key: url, url, title: local ? t('localLink') : iface, t, copy })),
+        localUrls.some(({ local }) => !local) ? h('small', null, t('lanLink')) : null,
+        ...localUrls.map(({ url, local, iface }) => h(LinkRow, {
+          key: url, url, title: local ? t('localLink') : [t('lanLink'), iface].filter(Boolean).join(' · '), t, copy,
+        })),
         localOnly && !enabled ? h(Notice, null, t('localOnly')) : null,
         h(Button, {
           variant: 'small', onClick: () => copy(t('inviteText') + ' ' + room.code + '\n' + room.joinUrl),
@@ -1559,11 +1821,875 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function NearbyPanel({ inboxLocale, installLocale, panelLocale }) {
+    function libraryPath(route, fields = {}) {
+      const query = new URLSearchParams()
+      for (const [key, value] of Object.entries(fields)) {
+        if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
+      }
+      return LIBRARY + route + (query.size ? '?' + query : '')
+    }
+
+    function libraryError(error, t, labels, fallback) {
+      if (isAccessDenied(error?.status)) return labels('authRequired')
+      if (error?.status === 404) return t('missingItem')
+      if (error?.status === 413) return error.code === 'too-large' ? t('tooLarge') : labels('uploadRequestTooLarge')
+      if (error?.code === 'disk-full') return labels('diskFull')
+      if (error?.status === 507) return t('quota')
+      if (error?.status === 410) return t('expired')
+      if (['room-changed', 'no-room'].includes(error?.code)) return labels('roomChanged')
+      if (error?.status === 400 && fallback === 'saveError') return t('invalid')
+      return t(fallback)
+    }
+
+    function roomLabel(room) {
+      return [room?.name, room?.code].filter(Boolean).join(' · ')
+    }
+
+    function workspaceLabel(workspace, t) {
+      return workspace.id === 'local' ? t('local') : workspace.label || workspace.id
+    }
+
+    function kindGlyph(kind) {
+      if (kind === 'note' || kind === 'message') return 'message'
+      return ['card', 'link', 'file', 'skill', 'plugin', 'pack'].includes(kind) ? kind : 'library'
+    }
+
+    function versionOrder(item) {
+      return [...(item.versions || [])].sort((a, b) => b.number - a.number)
+    }
+
+    function versionLabel(version, t) {
+      return t('version') + ' ' + version.number
+    }
+
+    function LibrarySelect({ label, value, onChange, children, ...props }) {
+      return h('label', { className: 'dn-label' }, label, h('select', {
+        className: 'dn-select', value, onChange: (event) => onChange(event.target.value), ...props,
+      }, children))
+    }
+
+    function LibraryFeedback({ request, t, labels, fallback = 'loadError' }) {
+      if (request.error) return h(Notice, { error: true }, libraryError(request.error, t, labels, fallback),
+        h('div', { className: 'dn-acts' },
+          h(Button, { variant: 'small', onClick: request.retry || request.refresh }, labels('refresh')),
+        ),
+      )
+      return !request.data ? h('small', { role: 'status' }, labels('loading')) : null
+    }
+
+    function useLibraryFeed(path, revision) {
+      const request = usePoll(path, 10000)
+      const [pages, setPages] = useState([])
+      const seenRevision = useRef(revision)
+      const paging = useAction()
+      useEffect(() => {
+        if (seenRevision.current === revision) return
+        seenRevision.current = revision
+        setPages([])
+        void request.refresh()
+      }, [revision])
+      const data = request.data ? [request.data, ...pages.filter((page) => page.revision === revision).map((page) => page.data)] : []
+      const items = new Map()
+      const events = new Map()
+      for (const page of data) {
+        for (const item of page.items || []) if (!items.has(item.id)) items.set(item.id, item)
+        for (const event of page.events || []) if (!events.has(event.id)) events.set(event.id, event)
+      }
+      const next = data.at(-1)?.nextBefore
+      return {
+        request, items, events: [...events.values()], next, paging,
+        more: (onError) => void paging.run(async () => {
+          const page = await call(path + (path.includes('?') ? '&' : '?') + new URLSearchParams({ before: next }), { cache: 'no-store' })
+          setPages((older) => [...older, { revision, data: page }])
+        }, onError),
+      }
+    }
+
+    function LibraryMore({ feed, t, labels }) {
+      return h(React.Fragment, null,
+        feed.paging.error ? h(Notice, { error: true }, feed.paging.error) : null,
+        feed.next ? h('div', { className: 'dn-acts' }, h(Button, {
+          variant: 'small', disabled: feed.paging.busy,
+          onClick: () => feed.more((error) => libraryError(error, t, labels, 'loadError')),
+        }, feed.paging.busy ? labels('loading') : t('older'))) : null,
+      )
+    }
+
+    function dayBoundary(value, offset = 0) {
+      if (!value) return undefined
+      const date = new Date(value + 'T00:00:00')
+      if (!Number.isFinite(date.getTime())) return undefined
+      date.setDate(date.getDate() + offset)
+      return date.toISOString()
+    }
+
+    function useLibrarySearch(query) {
+      const [value, setValue] = useState(query.trim())
+      useEffect(() => {
+        const timer = setTimeout(() => setValue(query.trim()), 180)
+        return () => clearTimeout(timer)
+      }, [query])
+      return value
+    }
+
+    function LibrarySuggestion({ suggestion, t, labels, updated, say }) {
+      const action = useAction()
+      function perform(ignore) {
+        void action.run(async () => {
+          await post(LIBRARY + (ignore ? '/ignore' : '/message'), ignore ? { key: suggestion.key } : {
+            sessionId: suggestion.sessionId, seq: suggestion.seq,
+          })
+          updated()
+          if (!ignore) say(t('saved'))
+        }, (error) => libraryError(error, t, labels, ignore ? 'ignoreError' : 'saveError'))
+      }
+      return h(Attachment, { glyph: 'message', title: suggestion.title || t('message') },
+        h('p', { className: 'dn-snippet' }, suggestion.excerpt || suggestion.text),
+        h('div', { className: 'dn-acts dn-attachment-controls' },
+          h(Button, { variant: 'small', disabled: action.busy, onClick: () => perform(false) }, t('save')),
+          h(Button, { variant: 'small naked', disabled: action.busy, onClick: () => perform(true) }, t('ignore')),
+        ),
+        action.error ? h(Notice, { error: true }, action.error) : null,
+      )
+    }
+
+    function LibraryTimelineResults({ path, revision, filtered, t, labels, locale, updated, say, openEvent }) {
+      const feed = useLibraryFeed(path, revision)
+      const days = new Map()
+      for (const event of feed.events) {
+        const day = new Date(event.at).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' })
+        if (!days.has(day)) days.set(day, [])
+        days.get(day).push(event)
+      }
+      const suggestions = feed.request.data?.suggestions || []
+      return h(React.Fragment, null,
+        h(LibraryFeedback, { request: feed.request, t, labels }),
+        suggestions.length ? h('section', { className: 'dn-section-list', 'aria-label': t('suggested') },
+          h('h2', { className: 'dn-library-heading' }, t('suggested')),
+          suggestions.map((suggestion) => h(LibrarySuggestion, { key: suggestion.key, suggestion, t, labels, updated, say })),
+        ) : null,
+        days.size ? h('div', { className: 'dn-library-days', 'aria-label': t('timeline') },
+          [...days].map(([day, events]) => h('section', { className: 'dn-library-day', key: day },
+            h('h2', { className: 'dn-day' }, day),
+            h('ol', { className: 'dn-library-events' }, events.map((event) => {
+              const item = feed.items.get(event.itemId)
+              const version = item?.versions?.find((candidate) => candidate.id === event.versionId)
+              const label = t(event.type, event.type)
+              return h('li', { key: event.id }, h('button', {
+                className: 'dn-library-event', type: 'button', 'aria-haspopup': 'dialog', 'data-library-event': event.type,
+                onClick: () => openEvent(event),
+              },
+                h(Mark, { name: event.shareId ? 'send' : kindGlyph(item?.kind) }),
+                h('span', { className: 'dn-copy' }, h('strong', null, event.title || item?.title || t('title')),
+                  h('small', null, [label, version && versionLabel(version, t), roomLabel(event.room)].filter(Boolean).join(' · ')),
+                ),
+                h(Stamp, { at: event.at, locale }),
+              ))
+            })),
+          )),
+        ) : feed.request.data && !feed.request.error && !suggestions.length
+          ? h(Empty, { glyph: 'library', title: t(filtered ? 'noMatches' : 'empty'), description: filtered ? null : t('emptyHint') }) : null,
+        h(LibraryMore, { feed, t, labels }),
+      )
+    }
+
+    function LibraryCollect({ sessionId, t, labels, updated, native = false, available }) {
+      const action = useAction()
+      const [result, setResult] = useState(null)
+      const hintId = useId()
+      const status = useRef(null)
+      const label = t(action.busy ? 'collecting' : 'collect')
+      const hint = t('collectHint')
+      function start() {
+        void action.run(async () => {
+          setResult(null)
+          const data = await post(LIBRARY + '/collect', { sessionId })
+          setResult(data)
+          if (data.imported) updated()
+        }, (error) => {
+          if (error.code === 'collect-model-unavailable') return t('collectModelUnavailable')
+          if (error.code === 'collect-model-failed') return t('collectModelFailed')
+          if (error.code === 'collect-busy') return t('collectBusy')
+          if (error.status === 404) return t('collectMissing')
+          return libraryError(error, t, labels, 'collectError')
+        })
+      }
+      const summary = result && [
+        result.imported ? t('collectSaved').replace('{count}', result.imported)
+          : !result.scanned ? t('collectEmpty') : !result.unavailable ? t('collectNoSelection') : null,
+        result.unavailable ? t('collectPartial').replace('{count}', result.unavailable) : null,
+      ].filter(Boolean).join(' ')
+      const feedback = action.error || (action.busy ? label : summary)
+      useEffect(() => {
+        if (feedback && status.current && !status.current.matches(':popover-open')) status.current.showPopover()
+      }, [feedback])
+      const props = { disabled: action.busy, onClick: start, title: hint, 'aria-label': label,
+        'aria-describedby': hintId, 'aria-busy': action.busy, 'data-action': 'collect-library' }
+      const message = feedback ? h('small', { className: action.error ? (native ? 'dn-native-collect-error' : 'dn-warn') : undefined,
+        role: action.error ? 'alert' : 'status',
+      }, feedback) : null
+      if (native) {
+        return h(React.Fragment, null,
+          h('button', { ...props, className: 'dn-native-action', type: 'button' },
+            h(Icon, { name: 'collect', size: 16 }), h('span', { className: 'dn-native-action-label' }, label),
+          ),
+          h('button', { className: 'dn-native-action dn-native-collect-help', type: 'button',
+            popoverTarget: hintId, 'aria-label': t('collectHelp'), title: t('collectHelp'),
+          }, h(Icon, { name: 'info', size: 15 })),
+          h('div', { id: hintId, popover: 'auto', className: 'dn-native-collect-popover' }, h('small', null, hint)),
+          feedback ? h('div', { ref: status, popover: 'auto', className: 'dn-native-collect-popover' }, message) : null,
+        )
+      }
+      return h('div', { className: 'dn-library-collect' },
+        h(Button, { ...props, variant: 'small', glyph: 'collect' }, label),
+        h('small', { id: hintId }, hint),
+        available === false && !action.error ? h('small', null, t('collectModelUnavailable')) : null,
+        !action.busy ? message : null,
+      )
+    }
+
+    function LibraryMobileAccess({ t, labels, locale, copy }) {
+      const action = useAction()
+      const [grant, setGrant] = useState(null)
+      const [feedback, setFeedback] = useState('')
+      const [confirming, setConfirming] = useState(false)
+      const issueButton = useRef(null)
+      const codeInput = useRef(null)
+      const revokeButton = useRef(null)
+      const descriptionId = useId()
+      const expiryId = useId()
+      const confirmationId = useId()
+      const revokeHintId = useId()
+      useSheetDismiss(action.busy, false)
+
+      useEffect(() => {
+        if (!grant) return
+        const timeout = setTimeout(() => {
+          if (codeInput.current?.parentElement.contains(document.activeElement)) {
+            (confirming ? revokeButton : issueButton).current?.focus()
+          }
+          setGrant(null)
+          setFeedback('mobileAccessExpired')
+        }, Math.max(0, grant.expiresAt - Date.now()))
+        return () => clearTimeout(timeout)
+      }, [grant, confirming])
+
+      function onError(error, fallback) {
+        return isAccessDenied(error.status) ? labels('authRequired') : t(fallback)
+      }
+
+      function issue() {
+        if (action.busy || confirming) return
+        void action.run(async () => {
+          setFeedback('')
+          setGrant(null)
+          const { code, expiresAt } = await post(LIBRARY + '/mobile-access', { action: 'issue' })
+          if (typeof code !== 'string' || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) || !Number.isSafeInteger(expiresAt)) {
+            throw new Error('bad-response')
+          }
+          if (expiresAt <= Date.now()) {
+            setFeedback('mobileAccessExpired')
+            return
+          }
+          setFeedback('')
+          setGrant({ code, expiresAt })
+        }, (error) => onError(error, 'mobileAccessIssueError'))
+      }
+
+      function closeConfirmation() {
+        revokeButton.current?.focus()
+        setConfirming(false)
+      }
+
+      function revoke() {
+        if (action.busy || !confirming) return
+        void action.run(async () => {
+          setFeedback('')
+          setGrant(null)
+          await post(LIBRARY + '/mobile-access', { action: 'revoke' })
+          setFeedback('mobileAccessRevoked')
+          closeConfirmation()
+        }, (error) => onError(error, 'mobileAccessRevokeError'))
+      }
+
+      const expiresAt = grant && new Date(grant.expiresAt)
+      return h('div', { className: 'dn-form dn-library-mobile-access' },
+        h('p', { id: descriptionId }, t('mobileAccessDescription')),
+        h('p', { className: 'dn-desc' }, t('mobileAccessInstructions'), ' ', t('mobileAccessLifetime')),
+        h('div', { className: 'dn-acts' }, h(Button, {
+          ref: issueButton, variant: 'primary', 'aria-disabled': action.busy || confirming || undefined,
+          'aria-describedby': descriptionId, 'data-action': 'library-mobile-issue', 'data-initial-focus': '', onClick: issue,
+        }, t(grant ? 'mobileAccessReplace' : 'mobileAccessIssue'))),
+        grant ? h(React.Fragment, null,
+          h('div', { className: 'dn-acts' },
+            h('input', {
+              ref: codeInput, className: 'dn-input dn-library-mobile-code', value: grant.code,
+              type: 'text', readOnly: true, spellCheck: false, autoComplete: 'off', dir: 'ltr',
+              'aria-label': t('mobileAccessCode'), 'aria-describedby': expiryId, 'data-library-mobile-code': '',
+              onFocus: (event) => event.currentTarget.select(),
+            }),
+            h(Button, {
+              disabled: action.busy || confirming, 'data-action': 'library-mobile-copy',
+              onClick: async () => {
+                if (grant.expiresAt <= Date.now()) return
+                if (!(await copy(grant.code))) codeInput.current?.focus()
+              },
+            }, t('mobileAccessCopy')),
+          ),
+          h('small', { id: expiryId, role: 'status' }, t('mobileAccessExpires').replace('{time}', expiresAt.toLocaleTimeString(locale, {
+            hour: 'numeric', minute: '2-digit', second: '2-digit',
+          }))),
+        ) : null,
+        h('div', { className: 'dn-library-mobile-revoke' },
+          h(Button, {
+            ref: revokeButton, variant: 'danger', 'aria-disabled': action.busy || undefined,
+            'aria-expanded': confirming, 'aria-controls': confirmationId, 'data-action': 'library-mobile-revoke',
+            onClick: () => {
+              if (action.busy) return
+              action.clearError()
+              setConfirming(!confirming)
+            },
+          }, t('mobileAccessRevoke')),
+          h('div', { className: 'dn-status', id: confirmationId, hidden: !confirming },
+            h('p', { id: revokeHintId }, t('mobileAccessRevokeHint')),
+            h('div', { className: 'dn-acts' },
+              h(Button, { disabled: action.busy, onClick: closeConfirmation }, labels('cancel')),
+              h(Button, {
+                variant: 'danger', 'aria-disabled': action.busy || undefined,
+                'aria-describedby': revokeHintId, 'data-action': 'library-mobile-revoke-confirm', onClick: revoke,
+              }, t('mobileAccessRevokeConfirm')),
+            ),
+          ),
+        ),
+        action.error ? h(Notice, { error: true }, action.error) : null,
+        action.busy ? h(Notice, null, t(confirming ? 'mobileAccessRevoking' : 'mobileAccessIssuing'))
+          : feedback ? h(Notice, null, t(feedback)) : null,
+      )
+    }
+
+    const EMPTY_LIBRARY_FILTERS = { q: '', workspace: '', collection: '', sessionId: '', from: '', to: '' }
+
+    function LibraryTimeline({ filters, changeFilters, revision, t, labels, locale, updated, say, openEvent, add, openMobileAccess }) {
+      const metadata = usePoll(libraryPath('/state', { limit: 1 }), 10000)
+      const auto = useAction()
+      const toggledWorkspace = useRef(null)
+      const query = useLibrarySearch(filters.q)
+      const { workspace, collection, sessionId, from, to } = filters
+      const path = libraryPath('/state', { q: query, workspace, collection, sessionId, since: dayBoundary(from), until: dayBoundary(to, 1) })
+      const workspaces = metadata.data?.workspaces || []
+      const workspaceEntry = workspaces.find((entry) => entry.id === workspace)
+      const sessions = metadata.data?.sessions || []
+      const collections = metadata.data?.collections || []
+      const canAuto = workspaceEntry?.canAutomate && metadata.data?.workspaceAutomationAvailable
+      const active = Object.values(filters).some(Boolean)
+      const select = (field) => (value) => changeFilters({ ...filters, [field]: value })
+      function toggleAuto(enabled) {
+        void auto.run(async () => {
+          toggledWorkspace.current = workspace
+          await post(LIBRARY + '/auto', { workspace, enabled })
+          metadata.setData((data) => data && { ...data, workspaces: data.workspaces.map((entry) =>
+            entry.id === workspace ? { ...entry, automatic: enabled } : entry,
+          ) })
+          await metadata.refresh()
+          updated()
+        }, (error) => libraryError(error, t, labels, 'saveError'))
+      }
+      return h(React.Fragment, null,
+        h('header', { className: 'dn-header' }, h('div', { className: 'dn-inner dn-context' },
+          h('div', { className: 'dn-context-copy' }, h('h1', { className: 'dn-heading' }, t('title')),
+            h('small', { className: 'dn-context-meta' }, h(Icon, { name: 'lock', size: 14 }), t('private')),
+          ),
+          h('div', { className: 'dn-acts' },
+            h(Button, { 'aria-haspopup': 'dialog', 'data-action': 'library-mobile-access', onClick: openMobileAccess }, t('mobileAccess')),
+            h(Button, { variant: 'primary', glyph: 'plus', 'aria-haspopup': 'dialog', onClick: add }, t('add')),
+          ),
+        )),
+        h('div', { className: 'dn-library-scroll', 'aria-label': t('timeline') }, h('div', { className: 'dn-inner dn-library-inner' },
+          h('div', { className: 'dn-library-controls' },
+            h('input', { className: 'dn-input', type: 'search', value: filters.q, maxLength: 256,
+              placeholder: t('search'), 'aria-label': t('search'), onChange: (event) => select('q')(event.target.value) }),
+            h('div', { className: 'dn-library-filters' },
+              h(LibrarySelect, { label: t('workspace'), value: workspace, onChange: select('workspace') },
+                h('option', { value: '' }, t('workspaces')),
+                workspace && !workspaceEntry ? h('option', { value: workspace }, workspace) : null,
+                workspaces.map((entry) => h('option', { key: entry.id, value: entry.id }, workspaceLabel(entry, t))),
+              ),
+              h(LibrarySelect, { label: t('collection'), value: collection, onChange: select('collection') },
+                h('option', { value: '' }, t('collections')),
+                collection && !collections.includes(collection) ? h('option', { value: collection }, collection) : null,
+                collections.map((name) => h('option', { key: name, value: name }, name)),
+              ),
+              h(LibrarySelect, { label: t('session'), value: sessionId, onChange: select('sessionId') },
+                h('option', { value: '' }, t('sessions')),
+                sessionId && !sessions.some((entry) => entry.id === sessionId) ? h('option', { value: sessionId }, t('thisSession')) : null,
+                sessions.map((entry) => h('option', { key: entry.id, value: entry.id }, entry.title || entry.id)),
+              ),
+              h('label', { className: 'dn-label' }, t('fromDate'), h('input', { className: 'dn-input', type: 'date', value: from, max: to || undefined,
+                onChange: (event) => select('from')(event.target.value) })),
+              h('label', { className: 'dn-label' }, t('toDate'), h('input', { className: 'dn-input', type: 'date', value: to, min: from || undefined,
+                onChange: (event) => select('to')(event.target.value) })),
+            ),
+            h('div', { className: 'dn-library-auto' },
+              canAuto ? h(React.Fragment, null,
+                h('label', { className: 'dn-check' }, h('input', {
+                  type: 'checkbox', role: 'switch', checked: Boolean(workspaceEntry.automatic), disabled: auto.busy,
+                  onChange: (event) => toggleAuto(event.target.checked),
+                }), t('automatic')), h('small', null, t('automaticHint')),
+              ) : workspace && workspace !== 'local' ? h('small', null, t('automaticUnavailable')) : null,
+              active ? h(Button, { variant: 'small naked', onClick: () => changeFilters(EMPTY_LIBRARY_FILTERS) }, t('reset')) : null,
+            ),
+            auto.error && workspace === toggledWorkspace.current ? h(Notice, { error: true }, auto.error) : null,
+            sessionId ? h(LibraryCollect, { key: sessionId, sessionId, t, labels, updated, available: metadata.data?.collectionAvailable }) : null,
+          ),
+          h(LibraryTimelineResults, { key: path, path, revision, filtered: active, t, labels, locale, updated, say, openEvent }),
+        )),
+      )
+    }
+
+    function listInput(value) {
+      return [...new Set(value.split(/[,，\n]/).map((entry) => entry.trim()).filter(Boolean))]
+    }
+
+    function LibraryForm({ t, labels, workspace, item, version, capture, onSaved, onCancel }) {
+      const metadata = useOnce(libraryPath('/state', { limit: 1 }))
+      const [targetWorkspace, setTargetWorkspace] = useState(item?.workspace || workspace || 'local')
+      const [kind, setKind] = useState(item?.kind || 'note')
+      const [title, setTitle] = useState(version?.title || '')
+      const [text, setText] = useState(version?.text || '')
+      const [url, setUrl] = useState(version?.url || '')
+      const [tags, setTags] = useState((version?.tags || item?.tags || capture?.item.tags || []).join(', '))
+      const [collections, setCollections] = useState((version?.collections || item?.collections || []).join(', '))
+      const [file, setFile] = useState(null)
+      const action = useAction()
+      const dirty = Boolean(file || targetWorkspace !== (item?.workspace || workspace || 'local') || kind !== (item?.kind || 'note') ||
+        title !== (version?.title || '') || text !== (version?.text || '') || url !== (version?.url || '') ||
+        tags !== (version?.tags || item?.tags || capture?.item.tags || []).join(', ') ||
+        collections !== (version?.collections || item?.collections || []).join(', '))
+      const requestDismiss = useSheetDismiss(action.busy, dirty)
+      const workspaces = metadata.data?.workspaces || []
+      const usableWorkspaces = workspaces.some((entry) => entry.id === 'local') ? workspaces : [{ id: 'local' }, ...workspaces]
+      const manual = ['note', 'link', 'card', 'file']
+      const contentKind = ['note', 'link', 'card'].includes(kind)
+      const fileKind = kind === 'file'
+      const maxBytes = metadata.data?.maxFileBytes
+      const tooLarge = file && Number.isFinite(maxBytes) && file.size > maxBytes
+      const uploadHint = fileUploadHint(maxBytes, labels)
+      const valid = capture || (fileKind ? !tooLarge && (file || item && title.trim())
+        : title.trim() && (!contentKind || (kind === 'link' ? httpUrl(url.trim()) : text.trim())))
+      const captureTitle = capture?.item.title || capture?.item.name || t(capture?.item.kind, t('title'))
+      async function save() {
+        const classification = { tags: listInput(tags), collections: listInput(collections) }
+        if (capture) {
+          const { bucket, item, roomId } = capture
+          return post(LIBRARY + '/save', { ...classification, workspace: targetWorkspace, bucket, id: item.id, roomId })
+        }
+        const fields = { ...classification, title: title.trim() }
+        if (item) fields.itemId = item.id
+        else fields.workspace = targetWorkspace
+        if (fileKind && file) {
+          const query = new URLSearchParams({ name: file.name })
+          if (fields.title) query.set('title', fields.title)
+          if (fields.itemId) query.set('itemId', fields.itemId)
+          else query.set('workspace', targetWorkspace)
+          for (const tag of fields.tags.length ? fields.tags : ['']) query.append('tag', tag)
+          for (const collection of fields.collections.length ? fields.collections : ['']) query.append('collection', collection)
+          return call(LIBRARY + '/upload?' + query, {
+            method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file,
+          })
+        }
+        if (!item || contentKind) fields.kind = kind
+        if (contentKind && (!item || text !== (version?.text || ''))) fields.text = text
+        if (kind === 'link' && (!item || url.trim() !== version?.url)) fields.url = url.trim()
+        return post(LIBRARY + '/save', fields)
+      }
+      return h('form', { className: 'dn-form', onSubmit: (event) => {
+        event.preventDefault()
+        if (!valid) return
+        void action.run(async () => { await save(); onSaved() }, (error) => libraryError(error, t, labels, 'saveError'))
+      } },
+        capture ? h(Attachment, { glyph: kindGlyph(capture.item.kind), title: captureTitle,
+          meta: t(capture.item.kind, labels(capture.item.kind, t('title'))) }) : null,
+        !item ? h(LibrarySelect, { label: t('workspace'), value: targetWorkspace, onChange: setTargetWorkspace,
+          disabled: action.busy, 'data-initial-focus': capture ? '' : undefined },
+          !usableWorkspaces.some((entry) => entry.id === targetWorkspace) ? h('option', { value: targetWorkspace }, targetWorkspace) : null,
+          usableWorkspaces.map((entry) => h('option', { key: entry.id, value: entry.id }, workspaceLabel(entry, t))),
+        ) : null,
+        !item && !capture ? h(LibrarySelect, { label: t('kind'), value: kind, onChange: setKind, disabled: action.busy },
+          manual.map((entry) => h('option', { key: entry, value: entry }, t(entry))),
+        ) : null,
+        !capture ? h('label', { className: 'dn-label' }, t('itemTitle'), h('input', {
+          className: 'dn-input', maxLength: 200, value: title, required: !fileKind, disabled: action.busy, 'data-initial-focus': '',
+          placeholder: fileKind && file ? t('titleDefault') : undefined, onChange: (event) => setTitle(event.target.value),
+        })) : null,
+        !capture && kind === 'link' ? h('label', { className: 'dn-label' }, t('url'), h('input', {
+          className: 'dn-input', type: 'url', required: true, maxLength: 2048, value: url, disabled: action.busy,
+          onChange: (event) => setUrl(event.target.value),
+        })) : null,
+        !capture && contentKind ? h('label', { className: 'dn-label' }, t('body'), h('textarea', {
+          className: 'dn-textarea', rows: 6, value: text, required: kind !== 'link', disabled: action.busy,
+          onChange: (event) => setText(event.target.value),
+        })) : null,
+        !capture && fileKind ? h('label', { className: 'dn-label' }, t(item ? 'replaceFile' : 'file'), h('input', {
+          className: 'dn-input', type: 'file', required: !item, disabled: action.busy,
+          onChange: (event) => setFile(event.target.files?.[0] || null),
+        }), tooLarge ? h('small', { role: 'alert' }, labels('fileTooLarge') + ' ' + fmtSize(maxBytes, true))
+          : uploadHint ? h('small', null, uploadHint) : null) : null,
+        h('div', { className: 'dn-label-row' },
+          h('label', { className: 'dn-label' }, t('tags'), h('input', {
+            className: 'dn-input', value: tags, placeholder: t('tagHint'), disabled: action.busy,
+            onChange: (event) => setTags(event.target.value),
+          })),
+          h('label', { className: 'dn-label' }, t('collection'), h('input', {
+            className: 'dn-input', value: collections, placeholder: t('tagHint'), disabled: action.busy,
+            onChange: (event) => setCollections(event.target.value),
+          })),
+        ),
+        action.error ? h(Notice, { error: true }, action.error) : null,
+        h('div', { className: 'dn-form-actions' },
+          h(Button, { onClick: () => requestDismiss ? requestDismiss(onCancel) : onCancel(), disabled: action.busy }, labels('cancel')),
+          h(Button, { type: 'submit', variant: 'primary', disabled: !valid || action.busy }, t(action.busy ? 'saving' : item ? 'saveVersion' : 'save')),
+        ),
+      )
+    }
+
+    function LibraryEdit({ id, t, labels, onSaved, onCancel }) {
+      const request = useOnce(libraryPath('/item', { id }))
+      return request.data ? h(LibraryForm, { item: request.data.item, version: request.data.version, t, labels, onSaved, onCancel })
+        : h(LibraryFeedback, { request, t, labels })
+    }
+
+    function LibraryFiles({ files, t, labels, getHref, preview }) {
+      if (!files?.length) return null
+      return h('ul', { className: 'dn-library-files dn-library-list', 'aria-label': t('files') }, files.map((file) => {
+        const href = getHref?.(file.id)
+        const inline = href && preview && /\.(?:png|jpe?g|webp|gif|pdf)$/i.test(file.name || '')
+        return h('li', { key: file.id },
+          href ? h('a', { className: 'dn-btn small', href, download: file.name || '' }, h(Icon, { name: 'download', size: 15 }), file.name)
+            : h('span', null, file.name),
+          h('small', null, fmtSize(file.size)),
+          inline ? h('a', { className: 'dn-library-link', href: href + '&inline=1', target: '_blank', rel: 'noopener noreferrer' }, labels('view')) : null,
+        )
+      }))
+    }
+
+    function LibrarySnapshot({ snapshot, t, labels, locale, getHref, attachmentHint = false }) {
+      const entries = snapshot.entries || []
+      const messages = snapshot.messages || []
+      return h('div', { className: 'dn-library-snapshot' },
+        entries.map((entry, index) => {
+          const url = httpUrl(entry.url)
+          const number = entry.number ?? (typeof entry.version === 'number' ? entry.version : entry.version?.number)
+          return h(Attachment, { key: index, glyph: kindGlyph(entry.kind), title: entry.title,
+            meta: [t(entry.kind, labels(entry.kind, entry.kind)), number != null && versionLabel({ number }, t)].filter(Boolean).join(' · '),
+          },
+          url ? h('a', { className: 'dn-library-link', href: url, target: '_blank', rel: 'noopener noreferrer' }, url) : null,
+          entry.text ? h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, entry.text) : null,
+          entry.excerpt ? h('blockquote', { className: 'dn-library-quote' }, entry.sourceTitle ? h('small', null, entry.sourceTitle, h('br')) : null, entry.excerpt) : null,
+          h(LibraryFiles, { files: entry.files, t, labels, getHref }),
+          )
+        }),
+        messages.length ? h('section', { 'aria-label': t('messages') }, messages.map((message, index) =>
+          h('article', { key: index, className: 'dn-attachment' },
+            h('div', { className: 'dn-entry-meta' }, h('strong', null, t(message.role, message.role)),
+              message.title ? h('small', null, message.title) : null, h(Stamp, { at: message.at, locale })),
+            h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, message.text),
+          ),
+        )) : null,
+        attachmentHint && entries.some((entry) => entry.files?.length) ? h('small', null, t('attachmentOnly')) : null,
+      )
+    }
+
+    function LibraryHistory({ id, t, labels, locale, openVersion }) {
+      const request = useOnce(libraryPath('/history', { id }))
+      const share = request.data?.share
+      if (!share) return h(LibraryFeedback, { request, t, labels, fallback: 'historyError' })
+      return h(React.Fragment, null,
+        h('div', { className: 'dn-acts' }, h('strong', null, share.snapshot.title || share.title),
+          h('small', null, roomLabel(share.room)), h(Stamp, { at: share.at, locale }),
+        ),
+        h(LibrarySnapshot, { snapshot: share.snapshot, t, labels, locale,
+          getHref: (fileId) => API + libraryPath('/history-file', { id, fileId }),
+        }),
+        (share.entries || []).map((entry, index) => h(Button, {
+          key: index, variant: 'small', onClick: () => openVersion(entry.id, entry.versionId),
+        }, share.snapshot.entries[index]?.title || t('version'))),
+      )
+    }
+
+    function LibraryDetail({ id, versionId, room, t, labels, locale, edit, share, openSource, say }) {
+      const [selected, setSelected] = useState(versionId)
+      const request = useOnce(libraryPath('/item', { id, versionId: selected }))
+      const retained = useRef(null)
+      if (request.data?.item) retained.current = request.data.item
+      const item = retained.current
+      const version = request.data?.version
+      const jump = useAction()
+      if (!item) return h(LibraryFeedback, { request, t, labels })
+      const versions = versionOrder(item)
+      const source = version?.source
+      const url = httpUrl(version?.url)
+      const tags = version?.tags || item.tags || []
+      const collections = version?.collections || item.collections || []
+      return h(React.Fragment, null,
+        h(LibrarySelect, { label: t('versions'), value: selected || version?.id || '', onChange: setSelected },
+          versions.map((entry) => h('option', { key: entry.id, value: entry.id }, [versionLabel(entry, t), entry.title,
+            entry.at && new Date(entry.at).toLocaleString(locale)].filter(Boolean).join(' · '))),
+        ),
+        h(LibraryFeedback, { request, t, labels }),
+        version ? h(React.Fragment, null,
+          h('h3', { className: 'dn-library-heading' }, version.title),
+          url ? h('a', { className: 'dn-library-link', href: url, target: '_blank', rel: 'noopener noreferrer' }, url) : null,
+          version.text ? h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, version.text) : null,
+          h(LibraryFiles, { files: version.files, t, labels, preview: true,
+            getHref: (fileId) => API + libraryPath('/file', { id, versionId: version.id, fileId }),
+          }),
+          tags.length ? h('div', { className: 'dn-acts', 'aria-label': t('tags') }, tags.map((tag) => h('span', { className: 'dn-badge', key: tag }, tag))) : null,
+          collections.length ? h('div', { className: 'dn-acts' }, h('small', null, t('collection')),
+            collections.map((collection) => h('span', { className: 'dn-badge', key: collection }, collection))) : null,
+          source?.title || source?.excerpt || source?.sessionId ? h('section', { className: 'dn-section-list', 'aria-label': t('source') },
+            h('h3', null, t('source')), source.title ? h('small', null, source.title) : null,
+            source.excerpt ? h('blockquote', { className: 'dn-library-quote', 'aria-label': t('sourceQuote') }, source.excerpt) : null,
+            source.sessionId && openSource ? h('div', { className: 'dn-acts' }, h(Button, {
+              variant: 'small', disabled: jump.busy, onClick: () => void jump.run(async () => {
+                await openSource(source)
+              }, () => { say(t('sourceUnavailable'), true); return t('sourceUnavailable') }),
+            }, t('browseSession'))) : null,
+            jump.error ? h(Notice, { error: true }, jump.error) : null,
+          ) : null,
+          h('div', { className: 'dn-form-actions' },
+            h(Button, { onClick: () => edit(id, version.id) }, t('edit')),
+            h(Button, { variant: 'primary', glyph: 'send', onClick: () => share(item, version, room) }, t('shareSession')),
+          ),
+        ) : null,
+      )
+    }
+
+    function LibraryPickItem({ item, selection, disabled, t, onSelect }) {
+      const [candidate, setCandidate] = useState('')
+      const versions = versionOrder(item)
+      const versionId = candidate || selection?.version.id || ''
+      const version = versions.find((entry) => entry.id === versionId)
+      return h('div', { className: 'dn-option dn-library-picker-item' },
+        h('strong', null, item.title),
+        h(LibrarySelect, { label: t('versionChoose'), value: versionId, disabled, onChange: setCandidate },
+          h('option', { value: '', disabled: true }, t('versionChoose')),
+          versions.map((entry) => h('option', { key: entry.id, value: entry.id }, versionLabel(entry, t) + ' · ' + entry.title)),
+        ),
+        h('div', { className: 'dn-acts' }, h(Button, {
+          variant: 'small', disabled: disabled || !version || version.id === selection?.version.id,
+          onClick: () => onSelect(item, version),
+        }, version && version.id === selection?.version.id ? t('selected') : t('addToShare'))),
+      )
+    }
+
+    function LibraryPickResults({ path, picked, t, labels, disabled, onSelect }) {
+      const feed = useLibraryFeed(path, 0)
+      return h(React.Fragment, null,
+        h(LibraryFeedback, { request: feed.request, t, labels }),
+        feed.request.data && !feed.items.size ? h('small', null, t('noMatches')) : null,
+        [...feed.items.values()].map((item) => h(LibraryPickItem, {
+          key: item.id, item, selection: picked.get(item.id), disabled, t, onSelect,
+        })),
+        h(LibraryMore, { feed, t, labels }),
+      )
+    }
+
+    function LibraryPick({ picked, t, labels, disabled, onSelect }) {
+      const [query, setQuery] = useState('')
+      const path = libraryPath('/state', { q: useLibrarySearch(query) })
+      return h('section', { className: 'dn-section-list', 'aria-label': t('fromLibrary') },
+        h('input', { className: 'dn-input', type: 'search', value: query, maxLength: 256, 'data-initial-focus': '',
+          placeholder: t('search'), 'aria-label': t('search'), onChange: (event) => setQuery(event.target.value),
+        }),
+        h(LibraryPickResults, { key: path, path, picked, t, labels, disabled, onSelect }),
+      )
+    }
+
+    const MAX_LIBRARY_SHARE_ITEMS = 24
+    const MAX_LIBRARY_SHARE_MESSAGES = 80
+    const MAX_LIBRARY_SHARE_MESSAGE_BYTES = 1024 * 1024
+
+    function LibraryMessages({ sessionId, selected, setSelected, disabled, t, labels, locale }) {
+      const request = useOnce(libraryPath('/session', { id: sessionId }))
+      const session = request.data?.session
+      const [earlier, setEarlier] = useState([])
+      const paging = useAction()
+      const messages = React.useMemo(() => {
+        const encoder = new TextEncoder()
+        const available = new Map()
+        for (const page of [session, ...earlier]) {
+          for (const message of page?.messages || []) {
+            if (available.has(message.seq)) continue
+            const text = message.text || ''
+            const excerpt = text.slice(0, 560)
+            available.set(message.seq, { ...message,
+              bytes: encoder.encode(text).byteLength,
+              excerpt: text.length > excerpt.length ? excerpt.replace(/[\uD800-\uDBFF]$/, '') + '…' : excerpt,
+            })
+          }
+        }
+        return [...available.values()].sort((a, b) => a.seq - b.seq)
+      }, [session, earlier])
+      if (!session) return h(LibraryFeedback, { request, t, labels, fallback: 'sessionError' })
+      const page = earlier.at(-1) || session
+      const nextBefore = page.nextBefore
+      const selectable = messages.filter((message) => !message.truncated && message.bytes <= MAX_LIBRARY_SHARE_MESSAGE_BYTES)
+      const selectionSize = [...selected.values()].reduce((sum, bytes) => sum + bytes, 0)
+      const all = new Map(selectable.map((message) => [message.seq, message.bytes]))
+      const allFit = all.size <= MAX_LIBRARY_SHARE_MESSAGES &&
+        [...all.values()].reduce((sum, bytes) => sum + bytes, 0) <= MAX_LIBRARY_SHARE_MESSAGE_BYTES
+      const allSelected = all.size > 0 && all.size === selected.size && [...all.keys()].every((seq) => selected.has(seq))
+      function earlierPage() {
+        void paging.run(async () => {
+          const result = await call(libraryPath('/session', { id: sessionId, before: nextBefore }), { cache: 'no-store' })
+          if (!result.session || (result.session.nextBefore != null && result.session.nextBefore >= nextBefore)) throw new Error('bad-response')
+          setEarlier((current) => [...current, result.session])
+        }, (error) => libraryError(error, t, labels, 'sessionError'))
+      }
+      return h('section', { className: 'dn-section-list', 'aria-label': t('messages') },
+        h('h3', null, session.title || t('session')),
+        Number.isSafeInteger(nextBefore) ? h('div', { className: 'dn-acts' }, h(Button, {
+          variant: 'small', disabled: disabled || paging.busy, onClick: earlierPage,
+        }, paging.busy ? labels('loading') : t('olderMessages'))) : page.truncated ? h('small', null, t('historyLimited')) : null,
+        paging.error ? h(Notice, { error: true }, paging.error) : null,
+        !messages.length ? h('small', null, t('noMessages')) : h(React.Fragment, null,
+          h('label', { className: 'dn-check' }, h('input', {
+            type: 'checkbox', checked: allSelected, disabled: disabled || !all.size || !allFit,
+            onChange: (event) => setSelected(event.target.checked ? all : new Map()),
+          }), t('selectAll')),
+          !allFit ? h('small', null, t('selectAllUnavailable')) : null,
+          messages.map((message) => {
+            const checked = selected.has(message.seq)
+            const tooLong = message.truncated || message.bytes > MAX_LIBRARY_SHARE_MESSAGE_BYTES
+            const cannotAdd = !checked && (selected.size >= MAX_LIBRARY_SHARE_MESSAGES || selectionSize + message.bytes > MAX_LIBRARY_SHARE_MESSAGE_BYTES)
+            return h('label', { key: message.seq, className: 'dn-option dn-library-message' },
+              h('input', {
+                type: 'checkbox', checked, disabled: disabled || tooLong || cannotAdd,
+                onChange: (event) => {
+                  const next = new Map(selected)
+                  if (event.target.checked) next.set(message.seq, message.bytes)
+                  else next.delete(message.seq)
+                  setSelected(next)
+                },
+              }),
+              h('span', { className: 'dn-copy' }, h('span', { className: 'dn-entry-meta' },
+                h('strong', null, t(message.role, message.role)), h(Stamp, { at: message.at, locale }),
+              ), h('small', null, message.excerpt),
+              tooLong ? h('small', null, t('messageTooLong')) : cannotAdd ? h('small', null, t('selectAllUnavailable')) : null),
+            )
+          }),
+        ),
+      )
+    }
+
+    function LibraryShare({ target, currentRoom, sessionId, initial, t, labels, locale, onRoom, onShared }) {
+      const [picked, setPicked] = useState(() => new Map(initial ? [[initial.item.id, initial]] : []))
+      const [messages, setMessages] = useState(() => new Map())
+      const [preview, setPreview] = useState(null)
+      const [expired, setExpired] = useState(false)
+      const [libraryOpen, setLibraryOpen] = useState(!sessionId)
+      const previewHeading = useRef(null)
+      const action = useAction()
+      const active = Boolean(target && currentRoom?.id === target.id)
+      const overLimit = picked.size > MAX_LIBRARY_SHARE_ITEMS || messages.size > MAX_LIBRARY_SHARE_MESSAGES
+      const requestDismiss = useSheetDismiss(action.busy, Boolean(picked.size || messages.size || preview))
+      const goToRoom = () => requestDismiss ? requestDismiss(onRoom) : onRoom()
+      useLayoutEffect(() => { if (preview) previewHeading.current?.focus() }, [preview])
+      useEffect(() => {
+        if (!preview) return
+        const timer = setTimeout(() => setExpired(true), Math.max(0, new Date(preview.expiresAt).getTime() - Date.now()))
+        return () => clearTimeout(timer)
+      }, [preview])
+      function choose(item, version) {
+        setPicked((entries) => new Map(entries).set(item.id, { item, version, includeSource: false }))
+      }
+      function unpick(id) {
+        setPicked((entries) => {
+          const next = new Map(entries)
+          next.delete(id)
+          return next
+        })
+      }
+      function includeSource(id, checked) {
+        setPicked((entries) => new Map(entries).set(id, { ...entries.get(id), includeSource: checked }))
+      }
+      async function createPreview() {
+        const result = await post(LIBRARY + '/preview', {
+          roomId: target.id,
+          entries: [...picked.values()].map(({ item, version, includeSource }) => ({ id: item.id, versionId: version.id, includeSource: Boolean(includeSource) })),
+          messages: [...messages.keys()].sort((a, b) => a - b).map((seq) => ({ sessionId, seq })),
+        })
+        if (!result.preview?.id || result.preview.room?.id !== target.id) throw new Error('bad-response')
+        setExpired(false)
+        setPreview(result.preview)
+      }
+      async function send() {
+        const result = await post(LIBRARY + '/share', { previewId: preview.id })
+        if (!result.item?.id) throw new Error('bad-response')
+        onShared()
+      }
+      if (!target) return h(Notice, null, t('roomRequired'), h('div', { className: 'dn-acts' },
+        h(Button, { onClick: goToRoom }, t('openRoom')),
+      ))
+      return h(React.Fragment, null,
+        h('div', { className: 'dn-status', role: 'group', 'aria-label': t('target') },
+          h('strong', null, roomLabel(target)), ' · ', t('audience'),
+        ),
+        !active ? h(Notice, { error: true }, labels('roomChanged'), h('div', { className: 'dn-acts' },
+          h(Button, { variant: 'small', disabled: action.busy, onClick: goToRoom }, t('openRoom')),
+        )) : null,
+        h('div', { className: 'dn-section-list', hidden: Boolean(preview) },
+          sessionId ? h(LibraryMessages, { sessionId, selected: messages, setSelected: setMessages, disabled: !active || action.busy, t, labels, locale }) : null,
+          picked.size ? h('ul', { className: 'dn-library-list', 'aria-label': t('selected') }, [...picked.values()].map(({ item, version, includeSource: included }) =>
+            h('li', { className: 'dn-option dn-library-picker-item', key: item.id },
+              h('strong', null, version.title),
+              h('div', { className: 'dn-acts' },
+                h('small', null, versionLabel(version, t)),
+                version.source?.excerpt ? h('label', { className: 'dn-check' }, h('input', {
+                  type: 'checkbox', checked: Boolean(included), disabled: !active || action.busy,
+                  onChange: (event) => includeSource(item.id, event.target.checked),
+                }), t('includeSource')) : null,
+                h(Button, { variant: 'small naked', glyph: 'close', label: t('removeSelection') + ' · ' + version.title,
+                  disabled: action.busy, onClick: () => unpick(item.id) }),
+              ),
+            ),
+          )) : null,
+          sessionId ? h('div', { className: 'dn-acts' }, h(Button, {
+            variant: 'small', glyph: 'library', 'aria-expanded': libraryOpen, onClick: () => setLibraryOpen(!libraryOpen),
+          }, t('shareAttachments'))) : null,
+          libraryOpen ? h(LibraryPick, { picked, t, labels, disabled: !active || action.busy, onSelect: choose }) : null,
+          overLimit ? h(Notice, { error: true }, t('selectionLimit')) : null,
+          h('div', { className: 'dn-form-actions' }, h(Button, {
+            variant: 'primary', disabled: !active || action.busy || overLimit || !(picked.size || messages.size),
+            onClick: () => void action.run(createPreview, (error) => error.code === 'selection-too-large'
+              ? t('shareTooLarge') : libraryError(error, t, labels, 'makePreviewError')),
+          }, action.busy && !preview ? labels('loading') : t('preview'))),
+        ),
+        preview ? h(React.Fragment, null,
+          h('h3', { tabIndex: -1, ref: previewHeading }, preview.title),
+          h(LibrarySnapshot, { snapshot: preview, t, labels, locale, attachmentHint: true }),
+          expired ? h(Notice, { error: true }, t('expired')) : null,
+          h('div', { className: 'dn-form-actions' },
+            h(Button, { disabled: action.busy, onClick: () => { setPreview(null); action.clearError() } }, t('back')),
+            h(Button, { variant: 'primary', glyph: 'send', disabled: !active || expired || action.busy, onClick: () => void action.run(send, (error) => {
+              if (error.code === 'preview-expired') { setExpired(true); return '' }
+              return libraryError(error, t, labels, 'shareError')
+            }) }, action.busy ? labels('loading') : t('confirm')),
+          ),
+        ) : null,
+        action.error ? h(Notice, { error: true }, action.error) : null,
+      )
+    }
+
+    function NearbyPanel({ inboxLocale, installLocale, panelLocale, libraryLocale, libraryBridge, openSource }) {
       const { locale, t } = useLabels(panelLocale, PANEL_LABELS)
       const { t: inbox } = useLabels(inboxLocale, INBOX_LABELS)
       const { t: installLabels } = useLabels(installLocale, INSTALL_LABELS)
+      const { t: library } = useLabels(libraryLocale, LIBRARY_LABELS)
+      const labels = (id, fallback = id) => t(id, inbox(id, fallback))
+      const { intent, revision } = useSyncExternalStore(libraryBridge.subscribe, libraryBridge.getSnapshot)
       const [destination, setDestination] = useState('room')
+      const [libraryFilters, setLibraryFilters] = useState(EMPTY_LIBRARY_FILTERS)
       const [sheet, setSheet] = useState(null)
       const [drafts, setDrafts] = useState({})
       const [onlyAttachments, setOnlyAttachments] = useState(false)
@@ -1582,17 +2708,30 @@ window.__ModuleLoader__.load({
       const requests = usePoll(INSTALL_REQUESTS, decision || confirming ? 2500 : 5000)
       const room = state.data?.room
       const isInbox = destination === 'inbox'
+      const isLibrary = destination === 'library'
       const roomKey = room ? 'room:' + room.id : ''
-      const target = isInbox ? { key: 'inbox' } : room ? { key: roomKey, roomId: room.id } : null
+      const target = isLibrary ? null : isInbox ? { key: 'inbox' } : room ? { key: roomKey, roomId: room.id } : null
       const inboxItems = inboxFeed.data?.items || []
       const installRequests = requests.data?.requests || []
       const pendingCount = installRequests.filter((request) => request.status === 'pending').length
       const hasRunning = installRequests.some((request) => request.status === 'running')
       const host = state.data?.defaultHostName || t('thisComputer')
-      const uploadLimit = room?.maxFileBytes ?? (room?.relay?.state === 'up'
-        ? MAX_ROOM_RELAY_UPLOAD_BYTES : state.data?.maxFileBytes ?? MAX_INBOX_UPLOAD_BYTES)
+      const inboxUploadLimit = state.data?.maxFileBytes
+      const roomUploadLimit = room?.maxFileBytes === null ? null : room?.maxFileBytes
+        ?? (room?.relay?.state === 'up' ? LEGACY_ROOM_RELAY_UPLOAD_BYTES : inboxUploadLimit)
 
       useEffect(() => () => clearTimeout(timer.current), [])
+      useEffect(() => {
+        if (!intent || (intent.type === 'share' && !state.data && !state.error)) return
+        if (!libraryBridge.take(intent)) return
+        if (intent.type === 'share') {
+          startLibraryShare({ sessionId: intent.sessionId, pinnedRoom: room })
+        } else {
+          dismiss()
+          setLibraryFilters({ ...EMPTY_LIBRARY_FILTERS, sessionId: intent.sessionId })
+          chooseDestination('library')
+        }
+      }, [intent, state.data, state.error])
 
       function say(msg, error = false) {
         setToast({ msg, error })
@@ -1621,6 +2760,21 @@ window.__ModuleLoader__.load({
 
       function dismiss(selected = sheet) {
         setSheet((current) => current === selected ? null : current)
+      }
+
+      function openLibraryVersion(id, versionId) {
+        setSheet({ type: 'library-item', id, versionId })
+      }
+
+      function startLibraryShare({ pinnedRoom, sessionId, initial, target }) {
+        const pinned = pinnedRoom && { id: pinnedRoom.id, name: pinnedRoom.name, code: pinnedRoom.code }
+        setSheet({ type: 'library-share', room: pinned, target, sessionId, initial })
+      }
+
+      function savedToLibrary() {
+        dismiss()
+        libraryBridge.updated()
+        say(library('saved'))
       }
 
       function finish(file, upload) {
@@ -1688,14 +2842,18 @@ window.__ModuleLoader__.load({
         const card = draft.cardReady && draft.card.body.trim() ? draft.card : null
         changeDraft(key, (current) => ({ ...current, error: '' }))
         if (draft.files.length) {
-          const maxBytes = roomId ? uploadLimit : MAX_INBOX_UPLOAD_BYTES
+          const maxBytes = roomId ? roomUploadLimit : inboxUploadLimit
+          const tooLarge = Number.isFinite(maxBytes) ? t('fileTooLarge') + ' ' + fmtSize(maxBytes, true) : ''
           fileUploads.uploadFiles(draft.files, {
-            ...selected, maxBytes, path: roomId ? '/share' : INBOX + '/upload',
-            tooLarge: roomId ? t('fileTooLarge') + ' ' + fmtSize(maxBytes, true) : inbox('uploadTooLarge'),
+            ...selected, maxBytes, path: roomId ? '/share' : INBOX + '/upload', tooLarge,
             interrupted: inbox('uploadInterrupted'),
-            errorText: (message, status) => {
-              if (status === 413) return roomId ? t('fileTooLarge') + ' ' + fmtSize(maxBytes, true) : inbox('uploadTooLarge')
-              return operationError({ status, code: message }, t, inbox, inbox('uploadError'))
+            errorText: (data, status) => {
+              if (status === 413) {
+                if (Number.isFinite(data?.maxFileBytes)) return t('fileTooLarge') + ' ' + fmtSize(data.maxFileBytes, true)
+                if (data?.error === 'too-large' && tooLarge) return tooLarge
+                return inbox('uploadRequestTooLarge')
+              }
+              return operationError({ status, code: data?.error, detail: data?.detail }, t, inbox, inbox('uploadError'))
             },
           })
         }
@@ -1762,6 +2920,7 @@ window.__ModuleLoader__.load({
 
       const actions = {
         say, copy, removeInbox, refreshRoom: state.refresh, installLabels,
+        archive: (capture) => setSheet({ type: 'library-capture', capture, target: { roomId: capture.roomId } }),
         openPack: (code, roomId) => {
           if (room?.id === roomId) setSheet({ type: 'receive', code, target: { roomId } })
         },
@@ -1823,7 +2982,7 @@ window.__ModuleLoader__.load({
         if (!sheet) return null
         const selected = sheet.target
         const active = !selected?.roomId || room?.id === selected.roomId
-        const cannotUseRoom = !active && ['invite', 'settings', 'attach'].includes(sheet.type)
+        const cannotUseRoom = !active && ['invite', 'settings', 'attach', 'library-capture'].includes(sheet.type)
         const failed = (error, fallback) => {
           if (selected?.roomId || sheet.type === 'open') void state.refresh()
           return operationError(error, t, inbox, t(fallback))
@@ -1869,8 +3028,53 @@ window.__ModuleLoader__.load({
             break
           case 'attach':
             title = t('attach')
-            body = h(AttachmentPicker, { target: selected, t, uploadHint: t('fileLimit') + ' ' + fmtSize(selected.roomId ? uploadLimit : MAX_INBOX_UPLOAD_BYTES, true),
-              select: (type) => openSheet(type, selected), onFiles: (files) => selectFiles(selected, files),
+            body = h(AttachmentPicker, { target: selected, t, library, uploadHint: fileUploadHint(selected.roomId ? roomUploadLimit : inboxUploadLimit, t),
+              select: (type) => type === 'library-share' ? startLibraryShare({ pinnedRoom: room, target: selected }) : openSheet(type, selected),
+              onFiles: (files) => selectFiles(selected, files),
+            })
+            break
+          case 'library-add':
+          case 'library-capture':
+            title = library(sheet.capture ? 'archive' : 'add')
+            body = h(LibraryForm, { key: sheet.capture?.item.id || 'new', t: library, labels, workspace: libraryFilters.workspace,
+              capture: sheet.capture, onSaved: savedToLibrary, onCancel: () => dismiss(),
+            })
+            break
+          case 'library-mobile-access':
+            title = library('mobileAccess')
+            body = h(LibraryMobileAccess, { t: library, labels, locale, copy })
+            break
+          case 'library-edit':
+            title = library('edit')
+            body = h(LibraryEdit, { key: sheet.id, id: sheet.id, t: library, labels, onSaved: savedToLibrary,
+              onCancel: () => openLibraryVersion(sheet.id, sheet.versionId),
+            })
+            break
+          case 'library-item':
+            title = library('title')
+            body = h(LibraryDetail, {
+              key: sheet.id + ':' + sheet.versionId, id: sheet.id, versionId: sheet.versionId, room, t: library, labels, locale, say,
+              edit: (id, versionId) => setSheet({ type: 'library-edit', id, versionId }),
+              share: (item, version, pinnedRoom) => startLibraryShare({ pinnedRoom, initial: { item, version } }),
+              openSource: openSource && ((source) => openSource(source, dismiss)),
+            })
+            break
+          case 'library-history':
+            title = library('library-share')
+            body = h(LibraryHistory, { key: sheet.id, id: sheet.id, t: library, labels, locale, openVersion: openLibraryVersion })
+            break
+          case 'library-share':
+            title = library(sheet.sessionId || sheet.initial ? 'shareSession' : 'fromLibrary')
+            body = h(LibraryShare, {
+              key: sheet.sessionId || sheet.initial?.version.id || sheet.room?.id || 'none', target: sheet.room, currentRoom: room,
+              sessionId: sheet.sessionId, initial: sheet.initial, t: library, labels, locale,
+              onRoom: () => { dismiss(); chooseDestination('room'); void state.refresh() },
+              onShared: () => {
+                dismiss()
+                libraryBridge.updated()
+                say(t('sentRoom'))
+                void state.refresh()
+              },
             })
             break
           case 'card':
@@ -1902,7 +3106,10 @@ window.__ModuleLoader__.load({
             })
             break
         }
-        return h(Sheet, { title, name: sheet.type, onDismiss: () => dismiss(), closeLabel: t('dismiss') },
+        const guarded = ['library-add', 'library-edit', 'library-capture', 'library-share', 'library-mobile-access'].includes(sheet.type)
+        return h(Sheet, { key: guarded ? sheet.type : 'sheet', title, name: sheet.type,
+          onDismiss: () => dismiss(), closeLabel: t('dismiss'), dismissLabels: guarded ? library : undefined,
+        },
           cannotUseRoom ? h(Notice, { error: true }, t('roomChanged')) : body,
           toast ? h('div', { className: toast.error ? 'dn-warn' : 'dn-status', role: toast.error ? 'alert' : 'status' }, toast.msg) : null,
         )
@@ -1919,12 +3126,19 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dn-destinations' },
               navButton('room', room?.name || t('room'), room ? t('roomAudience') : t('roomClosed'), 'room'),
               navButton('inbox', inbox('title'), t('inboxAudience'), 'inbox', pendingCount),
+              navButton('library', library('title'), library('timeline'), 'library'),
             ),
             h('button', { className: 'dn-rail-action', type: 'button', 'aria-haspopup': 'dialog', 'data-action': 'join', onClick: () => openSheet('join') },
               h(Icon, { name: 'join' }), t('join'),
             ),
           ),
-          h('main', { className: 'dn-main', 'data-destination-view': destination },
+          isLibrary ? h('main', { className: 'dn-main', 'data-destination-view': destination }, h(LibraryTimeline, {
+            filters: libraryFilters, changeFilters: setLibraryFilters, revision, t: library, labels, locale,
+            updated: libraryBridge.updated, say, add: () => openSheet('library-add'),
+            openMobileAccess: () => openSheet('library-mobile-access'),
+            openEvent: (event) => event.shareId ? setSheet({ type: 'library-history', id: event.shareId })
+              : openLibraryVersion(event.itemId, event.versionId),
+          })) : h('main', { className: 'dn-main', 'data-destination-view': destination },
             context(),
             h(Stream, { streamKey: target?.key || 'idle', newest: filtered.at(-1)?.key, length: filtered.length, label: heading },
               isInbox && inboxFeed.error ? h(Notice, { error: true }, inbox(isAccessDenied(inboxFeed.error.status) ? 'authRequired' : 'loadError')) : null,
@@ -1949,7 +3163,7 @@ window.__ModuleLoader__.load({
                     busy: decision || (requests.error ? 'refresh' : ''), hasRunning,
                     onConfirm: () => setConfirming(confirming === request.id ? '' : request.id), decide: (approve) => void decide(request, approve),
                     error: decisionError?.id === request.id ? decisionError.message : '',
-                  }) : h(ContentEntry, { item, roomId: room?.id, isInbox, locale, t: inbox, labels: t, actions }),
+                  }) : h(ContentEntry, { item, roomId: room?.id, isInbox, locale, t: inbox, labels: t, library, actions }),
                 )
               }),
             ),
@@ -1962,6 +3176,206 @@ window.__ModuleLoader__.load({
         showSheet(),
         toast && !sheet ? h('div', { className: 'dn-toast' + (toast.error ? ' dn-warn' : ''), role: toast.error ? 'alert' : 'status' }, toast.msg) : null,
       )
+    }
+
+    function createLibraryBridge() {
+      let snapshot = { intent: null, revision: 0, sourceNotice: null }
+      const listeners = new Set()
+      function publish(patch) {
+        snapshot = { ...snapshot, ...patch }
+        for (const listener of listeners) listener()
+      }
+      return {
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+        getSnapshot: () => snapshot,
+        navigate: (intent) => publish({ intent, sourceNotice: null }),
+        updated: () => publish({ revision: snapshot.revision + 1 }),
+        reportSource: (sourceNotice) => publish({ sourceNotice }),
+        take(intent) {
+          if (snapshot.intent !== intent) return false
+          publish({ intent: null })
+          return true
+        },
+      }
+    }
+
+    const CONVERSATION_LIBRARY_CSS = `
+      .dn-native-action {
+        display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+        min-width: 28px; min-height: 28px; padding: 3px 5px; border: 0; border-radius: 6px;
+        background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer;
+        font: inherit; font-size: 12px; white-space: nowrap;
+      }
+      .dn-native-action:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-native-action:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+      .dn-native-action:disabled { cursor: default; opacity: .7; }
+      .dn-native-status { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+      .dn-native-status[role="alert"] { color: var(--dsw-alias-state-error-primary); }
+      .dn-native-collect-help { min-width: 24px; padding-inline: 3px; }
+      .dn-native-collect-popover {
+        position: fixed; inset: 58px 12px auto auto; margin: 0; max-width: min(360px, calc(100vw - 24px));
+        box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
+        background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
+        font: inherit; font-size: 13px; overflow-wrap: anywhere;
+      }
+      .dn-native-collect-error { color: var(--dsw-alias-state-error-primary); }
+      @media (max-width: 760px) { .dn-native-action-label { display: none; } }
+    `
+
+    function ConversationLibraryEntry({ sessionId, type, libraryLocale, libraryBridge, go }) {
+      const { t } = useLabels(libraryLocale, LIBRARY_LABELS)
+      const { sourceNotice } = useSyncExternalStore(libraryBridge.subscribe, libraryBridge.getSnapshot)
+      if (!sessionId) return null
+      const share = type === 'share'
+      const label = t(share ? 'shareSession' : 'thisSession')
+      return h(React.Fragment, null,
+        !share ? h('style', null, CONVERSATION_LIBRARY_CSS) : null,
+        h('button', { type: 'button', className: 'dn-native-action', 'aria-label': label, title: label,
+          onClick: () => go({ type, sessionId }),
+        }, h(Icon, { name: share ? 'send' : 'library', size: 16 }), h('span', { className: 'dn-native-action-label' }, label)),
+        !share && sourceNotice === sessionId ? h('span', { className: 'dn-native-status', role: 'status', title: t('sourceUnlocated') }, t('sourceUnlocated')) : null,
+      )
+    }
+
+    function ConversationCollectEntry({ sessionId, libraryLocale, inboxLocale, updated }) {
+      const { t } = useLabels(libraryLocale, LIBRARY_LABELS)
+      const { t: labels } = useLabels(inboxLocale, INBOX_LABELS)
+      return h(LibraryCollect, { key: sessionId, sessionId, t, labels, updated, native: true })
+    }
+
+    function ConversationArchiveButton({ capture, kind, disabled, libraryLocale, inboxLocale, updated, coordinates }) {
+      const { t } = useLabels(libraryLocale, LIBRARY_LABELS)
+      const { t: labels } = useLabels(inboxLocale, INBOX_LABELS)
+      const action = useAction()
+      const [saved, setSaved] = useState(false)
+      const label = t(action.busy ? 'saving' : saved ? 'saved' : kind === 'file' ? 'saveDeliverable' : 'saveAssistant')
+      return h(React.Fragment, null,
+        h('button', { type: 'button', className: 'dn-native-action', title: label, 'aria-label': label,
+          disabled: disabled || action.busy || saved,
+          'data-nearby-presented-seq': coordinates?.seq, 'data-nearby-presented-index': coordinates?.fileIndex,
+          onClick: (event) => {
+            event.stopPropagation()
+            void action.run(async () => {
+              await capture()
+              setSaved(true)
+              updated()
+            }, (error) => libraryError(error, t, labels, 'saveError'))
+          },
+        }, h(Icon, { name: saved ? 'check' : 'library', size: 16 })),
+        saved ? h('span', { className: 'dn-native-status', role: 'status' }, t('saved')) : null,
+        action.error ? h('span', { className: 'dn-native-status', role: 'alert' }, action.error) : null,
+      )
+    }
+
+    function deliverableCoordinates(actionUrl, sessionId) {
+      if (!actionUrl || !sessionId) return null
+      try {
+        const url = new URL(actionUrl, document.baseURI)
+        if (url.origin !== window.location.origin || !url.pathname.endsWith('/api/present.open') || url.searchParams.get('sessionId') !== sessionId) return null
+        const seq = url.searchParams.get('seq')
+        const index = url.searchParams.get('index')
+        if (!/^\d+$/.test(seq || '') || !/^\d+$/.test(index || '')) return null
+        const fileIndex = Number(index)
+        return Number.isSafeInteger(Number(seq)) && Number.isSafeInteger(fileIndex) ? { sessionId, seq: Number(seq), fileIndex } : null
+      } catch {
+        return null
+      }
+    }
+
+    function createSourceNavigation(ctx, reportSource) {
+      let request = 0
+      ctx.effect(() => () => { request++ })
+      return async (source, close) => {
+        const navigation = ctx.get?.('uiWorkspace')
+        if (!navigation?.openSession) throw new Error('conversation-unavailable')
+        const current = ++request
+        const id = source.sessionId
+        const seq = Number.isSafeInteger(source.seq) ? source.seq : null
+        reportSource(null)
+        navigation.openSession(id)
+        close()
+        if (seq === null && !source.messageId) return
+        const main = () => document.querySelector('[data-slot="main.conversation"]')
+        const root = () => main()?.querySelector(`[data-conversation-session="${window.CSS.escape(id)}"]`)
+        const stillCurrent = () => current === request
+        const wait = async (resolve) => {
+          for (let attempt = 0; attempt < 35 && stillCurrent(); attempt++) {
+            const result = resolve()
+            if (result) return result
+            await new Promise((settle) => setTimeout(settle, 80))
+          }
+        }
+        const content = await wait(() => {
+          const candidate = root()
+          return candidate?.getClientRects().length ? candidate : null
+        })
+        if (!content || !stillCurrent()) return
+        const chatLabel = ctx.slots.entries?.('conversation.view')?.find((entry) => entry.options.id === 'chat')?.options.label
+        const label = typeof chatLabel === 'function' ? chatLabel() : chatLabel
+        if (label && !content.querySelector('[data-chat-flow]')) {
+          const tabs = main()?.querySelectorAll('[data-conversation-tabs] [role="tab"]') || []
+          const chat = [...tabs].find((tab) => tab.textContent.trim() === label)
+          if (chat?.getAttribute('aria-selected') === 'false') chat.click()
+        }
+        const session = ctx.get?.('sessions')?.binding(id)?.session
+        if (seq !== null) await session?.loadThrough(seq)
+        const binding = ctx.get?.('uiConversation')?.binding(id)
+        const expanded = new WeakSet()
+        let fallback
+        const exact = await wait(() => {
+          if (root() !== content || !content.getClientRects().length) return null
+          const flow = content.querySelector('[data-slot="conversation.view"] [data-chat-flow]')
+          if (!flow) return null
+          const snapshot = binding?.target('chat').getSnapshot()
+          if (source.messageId) {
+            for (const node of snapshot?.nodes?.values() || []) {
+              const data = node.kind === 'assistant-step' ? node.data.finalNode
+                : node.kind === 'user' || node.kind === 'steering' ? node.data : null
+              if (data?.messageId === source.messageId && (seq === null || data.seq === seq)) {
+                return flow.querySelector(`[data-chat-node-key="${window.CSS.escape(node.key)}"]`)
+              }
+            }
+          } else if (seq !== null) {
+            const indexed = Number.isSafeInteger(source.fileIndex)
+            const fileMarkers = [...flow.querySelectorAll(`[data-nearby-presented-seq="${seq}"]`)]
+            const file = indexed ? fileMarkers.find((entry) => Number(entry.dataset.nearbyPresentedIndex) === source.fileIndex) : null
+            if (file) return file.closest('[data-presented-file]')
+            for (const [number, turn] of snapshot?.timeline?.turns || []) {
+              const files = turn.data.get('deliverables')?.presented.filter((entry) => entry.seq === seq) || []
+              if (!files.length) continue
+              if (!indexed && files.length === 1 && fileMarkers.length === 1) return fileMarkers[0].closest('[data-presented-file]')
+              fallback = flow.querySelector(`[data-chat-turn="${window.CSS.escape(String(number))}"]`)
+              const toggle = fallback?.querySelector('[data-presented-files-row] + button[aria-expanded="false"]')
+              if (toggle && !expanded.has(toggle)) {
+                expanded.add(toggle)
+                toggle.click()
+              }
+              break
+            }
+          }
+          return null
+        })
+        if (!stillCurrent() || root() !== content || !content.getClientRects().length) return
+        const row = exact || fallback
+        if (!exact) reportSource(id)
+        if (!row) return
+        const hidden = []
+        for (let ancestor = row; ancestor && ancestor !== content; ancestor = ancestor.parentElement) {
+          if (ancestor.getAttribute('hidden') === 'until-found') hidden.unshift(ancestor)
+        }
+        if (hidden.length || !row.getClientRects().length) {
+          content.querySelector('[data-conversation-scroll]')?.dispatchEvent(new Event('beforematch'))
+          for (const ancestor of hidden) ancestor.dispatchEvent(new Event('beforematch'))
+        }
+        requestAnimationFrame(() => {
+          if (!stillCurrent() || !row.isConnected || root() !== content) return
+          if (row.getClientRects().length) row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+          else reportSource(id)
+        })
+      }
     }
 
     function PanelIcon(props) {
@@ -1997,6 +3411,7 @@ window.__ModuleLoader__.load({
             ...Object.entries(PANEL_LABELS).map(([id, labels]) => locale.register(PANEL_LOCALE, id, labels)),
             ...Object.entries(INBOX_LABELS).map(([id, labels]) => locale.register(INBOX_LOCALE, id, labels)),
             ...Object.entries(INSTALL_LABELS).map(([id, labels]) => locale.register(INSTALL_LOCALE, id, labels)),
+            ...Object.entries(LIBRARY_LABELS).map(([id, labels]) => locale.register(LIBRARY_LOCALE, id, labels)),
           ]
           return () => unregister.forEach((dispose) => dispose())
         })
@@ -2008,16 +3423,57 @@ window.__ModuleLoader__.load({
         const inboxLocale = localeProps(INBOX_LOCALE)
         const installLocale = localeProps(INSTALL_LOCALE)
         const panelLocale = localeProps(PANEL_LOCALE)
-        const Panel = () => h(NearbyPanel, { panelLocale, inboxLocale, installLocale })
+        const libraryLocale = localeProps(LIBRARY_LOCALE)
+        const libraryBridge = createLibraryBridge()
+        const openSource = createSourceNavigation(ctx, libraryBridge.reportSource)
+        const Panel = () => h(NearbyPanel, { panelLocale, inboxLocale, installLocale, libraryLocale, libraryBridge, openSource })
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
-            { name: 'sidebar.panellist', id: 'dsh-nearby', order: 40, label: () => PANEL_LABELS[panelLocale.getLocale().startsWith('zh') ? 'zh' : 'en'].title },
+            { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => PANEL_LABELS[panelLocale.getLocale().startsWith('zh') ? 'zh' : 'en'].title },
             PanelIcon,
           ),
         )
         ctx.slots.inject('main', () =>
-          ctx.slots.register({ name: 'main', key: 'dsh-nearby' }, Panel),
+          ctx.slots.register({ name: 'main', key: PANEL_ID }, Panel),
         )
+        function go(intent) {
+          const layout = ctx.get?.('layout')
+          if (!layout) return
+          libraryBridge.navigate(intent)
+          layout.selectPanel(PANEL_ID)
+        }
+        const headerActions = 'conversation.session.header.actions'
+        ctx.slots.inject(headerActions, function* () {
+          yield ctx.slots.register({ name: headerActions, id: 'dsh-nearby-library', order: -8 },
+            ({ sessionId }) => h(ConversationLibraryEntry, { sessionId, type: 'library', go, libraryLocale, libraryBridge }))
+          yield ctx.slots.register({ name: headerActions, id: 'dsh-nearby-share', order: -7 },
+            ({ sessionId }) => h(ConversationLibraryEntry, { sessionId, type: 'share', go, libraryLocale, libraryBridge }))
+          yield ctx.slots.register({ name: headerActions, id: 'dsh-nearby-collect', order: -6 },
+            ({ sessionId }) => sessionId ? h(ConversationCollectEntry, { sessionId, libraryLocale, inboxLocale,
+              updated: libraryBridge.updated,
+            }) : null)
+        })
+        const assistantActions = 'conversation.chat.assistant-actions'
+        ctx.slots.inject(assistantActions, () => ctx.slots.register({ name: assistantActions, id: 'dsh-nearby-save-reply', order: 60 },
+          ({ sessionId, messageId }) => sessionId && messageId ? h(ConversationArchiveButton, {
+            key: sessionId + ':' + messageId,
+            kind: 'message', libraryLocale, inboxLocale, updated: libraryBridge.updated,
+            capture: () => post(libraryPath('/message'), { sessionId, messageId }),
+          }) : null))
+        const fileActions = 'deliverables.file.actions'
+        ctx.slots.inject(fileActions, () => ctx.slots.register({ name: fileActions, id: 'dsh-nearby-save-file', order: 60 },
+          ({ actionUrl, sessionId, available, pending }) => {
+            const coordinates = deliverableCoordinates(actionUrl, sessionId)
+            if (!coordinates) return null
+            if (!available) return h('span', { hidden: true, 'data-nearby-presented-seq': coordinates.seq,
+              'data-nearby-presented-index': coordinates.fileIndex,
+            })
+            return h(ConversationArchiveButton, {
+              key: coordinates.sessionId + ':' + coordinates.seq + ':' + coordinates.fileIndex,
+              kind: 'file', coordinates, disabled: pending, libraryLocale, inboxLocale, updated: libraryBridge.updated,
+              capture: () => post(libraryPath('/deliverable'), coordinates),
+            })
+          }))
       },
     }
   },

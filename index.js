@@ -7,7 +7,7 @@
  */
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { createReadStream, createWriteStream, promises as fsp, readFileSync, statSync } from 'node:fs'
+import { createReadStream, createWriteStream, promises as fsp, readFileSync } from 'node:fs'
 import { createSocket } from 'node:dgram'
 import { createServer } from 'node:http'
 import { connect as netConnect } from 'node:net'
@@ -20,6 +20,10 @@ import { fileURLToPath } from 'node:url'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { archiveDigest, readArchiveManifest, unpackArchive } from './archive.js'
 import { createRemoteInbox } from './remote-inbox.js'
+import { createLibraryStore } from './library-store.js'
+import { createLibrarySessions } from './library-sessions.js'
+import { createLibraryCollector } from './library-collector.js'
+import { createLibraryRoutes } from './library-api.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const requireCjs = createRequire(import.meta.url)
@@ -27,9 +31,11 @@ const qrcode = requireCjs('./vendor/qrcode.cjs')
 
 const DSH_DIR = join(homedir(), '.dsh')
 const ROOT = join(DSH_DIR, 'storages', 'dsh_nearby')
-const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
-const MAX_REMOTE_FILE_BYTES = 95 * 1024 * 1024
-const CHUNK_BYTES = 32 * 1024 * 1024
+const MAX_GUEST_FILE_BYTES = 2 * 1024 ** 3
+const MAX_ARCHIVE_BYTES = 2 * 1024 ** 3
+const MAX_RELAY_REQUEST_BYTES = 95 * 1024 ** 2
+const CHUNK_BYTES = 32 * 1024 ** 2
+const FILE_BUFFER_BYTES = 256 * 1024
 const MAX_ITEMS = 300
 const MAX_GUESTS = 200
 const DEFAULT_TTL_MIN = 120
@@ -39,6 +45,7 @@ const MAX_TAGS = 10
 const MAX_NOTE_CHARS = 2000
 const ONLINE_WINDOW_MS = 45_000
 const remoteInbox = createRemoteInbox(join(ROOT, 'remote-inbox'), MAX_ITEMS)
+const libraryStore = createLibraryStore(join(ROOT, 'library'))
 
 /** @type {null | Room} */
 let room = null
@@ -63,7 +70,8 @@ let discoLastBeacon = 0
 /* ------------------------------------------------------------------ */
 
 function sendJson(res, status, body) {
-  if (res.headersSent) return
+  if (res.headersSent || res.destroyed) return
+  if (status >= 400 && res.req?.complete === false) res.setHeader('connection', 'close')
   const data = Buffer.from(JSON.stringify(body))
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -289,7 +297,9 @@ function publicItem(it) {
           ? (pack.names || []).slice(0, 12).join(' · ')
           : it.kind === 'plugin'
             ? String(plugin.description || '').slice(0, 200)
-            : noteText.slice(0, 200),
+            : it.kind === 'library-share'
+              ? describeLibraryShare(it.shared)
+              : noteText.slice(0, 200),
     text: it.kind === 'note' ? noteText.slice(0, 400) : '',
     truncated: it.kind === 'note' ? noteText.length > 400 : false,
     skill,
@@ -367,7 +377,7 @@ function discoveryPayload() {
           code: room.code,
           name: room.name || '',
           hostName: room.hostName || '',
-          joinUrl: room.joinUrl || '',
+          joinUrl: room.urls.find(({ iface }) => iface !== 'relay' && iface !== 'tunnel')?.url || '',
           expiresAt: room.expiresAt || 0,
         }
       : null,
@@ -551,9 +561,11 @@ async function createRoom({ hostName, name, minutes, relay = false }) {
     timer: null,
     qrCache: null,
     uploads: new Map(),
+    transfer: new AbortController(),
   }
 
-  const srv = createServer((req, res) => {
+  // Bound idle sockets without interrupting an active large-file stream.
+  const srv = createServer({ requestTimeout: 0, headersTimeout: 30_000 }, (req, res) => {
     handleGuest(r, req, res).catch(() => {
       try {
         sendJson(res, 500, { ok: false, error: 'server-error' })
@@ -562,6 +574,7 @@ async function createRoom({ hostName, name, minutes, relay = false }) {
       }
     })
   })
+  srv.setTimeout(60_000)
   srv.on('clientError', (_err, socket) => {
     try {
       socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
@@ -610,6 +623,7 @@ async function closeRoom(reason, { immediate = false } = {}) {
   room = null
   if (r.timer) clearTimeout(r.timer)
   stopRelay(r)
+  r.transfer.abort()
   const uploads = [...r.uploads.values()]
   r.uploads.clear()
   void Promise.allSettled(uploads.map((upload) => fsp.rm(upload.tmp, { force: true })))
@@ -990,8 +1004,12 @@ function relaySnapshot() {
   }
 }
 
-function roomUploadLimit(currentRoom) {
-  return currentRoom.relay?.state === 'up' ? MAX_REMOTE_FILE_BYTES : MAX_FILE_BYTES
+function directGuestUpload(currentRoom, req) {
+  const from = req.socket.remoteAddress?.replace(/^::ffff:/, '')
+  if (!isPrivateAddress(from)) return false
+  // Both supported tunnels forward to the room listener from loopback.
+  const loopback = from === '::1' || from.startsWith('127.')
+  return !loopback || !['starting', 'up'].includes(currentRoom.relay?.state)
 }
 
 function roomSnapshot() {
@@ -1019,7 +1037,7 @@ function roomSnapshot() {
       .map(publicItem),
     itemCount: room.items.length,
     totalBytes: room.items.reduce((s, i) => s + (i.size || 0), 0),
-    maxFileBytes: roomUploadLimit(room),
+    maxFileBytes: null,
     inboxDir: join(room.dir, 'files'),
     root: ROOT,
     relay: room.relay
@@ -1038,14 +1056,15 @@ function roomSnapshot() {
 /* ------------------------------------------------------------------ */
 
 function fileTooLarge(maxFileBytes) {
-  const limit = maxFileBytes === MAX_REMOTE_FILE_BYTES ? '95 MiB' : '2 GiB'
+  const limit = maxFileBytes === MAX_RELAY_REQUEST_BYTES ? '95 MiB' : '2 GiB'
   return Object.assign(new Error(`文件超过 ${limit} 上限`), { code: 'TOO_LARGE', maxFileBytes })
 }
 
-function makeHasher(limit = MAX_FILE_BYTES) {
+function makeHasher(limit = Infinity) {
   const hash = createHash('sha256')
   let size = 0
   const stream = new Transform({
+    highWaterMark: FILE_BUFFER_BYTES,
     transform(chunk, _enc, cb) {
       size += chunk.length
       if (size > limit) {
@@ -1065,7 +1084,37 @@ function makeHasher(limit = MAX_FILE_BYTES) {
   }
 }
 
-async function receiveFile(r, req, { name, dir, from, isAvailable = () => room === r }) {
+function isDiskFull(error) {
+  return error?.code === 'ENOSPC' || error?.code === 'EDQUOT'
+}
+
+async function checkFreeSpace(directory, length) {
+  if (!Number.isSafeInteger(length) || length <= 0) return
+  const space = await fsp.statfs(directory, { bigint: true }).catch(() => null)
+  if (space && BigInt(length) > space.bavail * space.bsize) throw shareError('disk-full', 507)
+}
+
+async function writeUpload(source, meter, output, signal) {
+  // Destroying an IncomingMessage also closes its socket before we can report a write error.
+  const saving = pipeline(meter, output, { signal })
+  const fail = (error) => meter.destroy(error)
+  const close = () => {
+    if (!source.readableEnded) fail(new Error('Upload interrupted'))
+  }
+  source.once('error', fail)
+  source.once('close', close)
+  if (source.destroyed) close()
+  else source.pipe(meter)
+  try {
+    await saving
+  } finally {
+    source.unpipe(meter)
+    source.off('error', fail)
+    source.off('close', close)
+  }
+}
+
+async function receiveFile(r, req, { name, dir, from, maxBytes = Infinity, isAvailable = () => room === r }) {
   if (!isAvailable()) {
     const err = new Error('room-closed')
     err.code = 'ROOM_CLOSED'
@@ -1077,16 +1126,18 @@ async function receiveFile(r, req, { name, dir, from, isAvailable = () => room =
     throw err
   }
   const declared = Number(req.headers['content-length'] || 0)
-  const cap = roomUploadLimit(r)
-  if (declared > cap) throw fileTooLarge(cap)
+  if (declared > maxBytes) throw fileTooLarge(maxBytes)
+  await checkFreeSpace(r.dir, declared)
 
   const id = randomBytes(6).toString('hex')
   const clean = safeName(name)
   const finalPath = join(r.dir, 'files', `${id}-${clean}`)
   const tmpPath = finalPath + '.part'
-  const hasher = makeHasher(cap)
+  const hasher = makeHasher(maxBytes)
   try {
-    await pipeline(req, hasher.stream, createWriteStream(tmpPath, { mode: 0o600, flags: 'wx' }))
+    await writeUpload(req, hasher.stream, createWriteStream(tmpPath, {
+      mode: 0o600, flags: 'wx', highWaterMark: FILE_BUFFER_BYTES,
+    }), r.transfer?.signal)
     if (!isAvailable()) throw Object.assign(new Error('room-closed'), { code: 'ROOM_CLOSED' })
     await fsp.rename(tmpPath, finalPath)
     if (!isAvailable() || r.items.length >= MAX_ITEMS) {
@@ -1241,25 +1292,37 @@ async function shareLocalFile(r, rawPath, from) {
     throw fail('NO_FILE', `找不到这个文件：${abs}`)
   }
   if (!stat.isFile()) throw fail('NO_FILE', `这不是一个文件：${abs}`)
-  if (stat.size > MAX_FILE_BYTES) throw fail('TOO_LARGE', '文件超过 2 GB 上限')
   if (r.items.length >= MAX_ITEMS) throw fail('ROOM_FULL', '房间里的东西太多了')
 
   const clean = safeName(basename(abs))
   const filesDir = join(r.dir, 'files')
   await fsp.mkdir(filesDir, { recursive: true })
-  const dest = join(filesDir, `${Date.now().toString(36)}-${clean}`)
+  const id = randomBytes(6).toString('hex')
+  const dest = join(filesDir, `${id}-${clean}`)
   const tmp = dest + '.part'
   const hasher = makeHasher()
   try {
-    await pipeline(createReadStream(abs), hasher.stream, createWriteStream(tmp))
+    await checkFreeSpace(filesDir, stat.size)
+    await pipeline(
+      createReadStream(abs, { highWaterMark: FILE_BUFFER_BYTES }),
+      hasher.stream,
+      createWriteStream(tmp, { mode: 0o600, flags: 'wx', highWaterMark: FILE_BUFFER_BYTES }),
+      { signal: r.transfer.signal },
+    )
     await fsp.rename(tmp, dest)
+    if (room !== r || r.items.length >= MAX_ITEMS) {
+      await fsp.rm(dest, { force: true })
+      throw room !== r ? fail('ROOM_CLOSED', '房间已关闭') : fail('ROOM_FULL', '房间里的东西太多了')
+    }
   } catch (err) {
-    void fsp.rm(tmp, { force: true }).catch(() => {})
-    if (err && err.code === 'TOO_LARGE') throw err
+    await fsp.rm(tmp, { force: true }).catch(() => {})
+    if (room !== r) throw fail('ROOM_CLOSED', '房间已关闭')
+    if (err.code === 'ROOM_FULL' || err.code === 'disk-full') throw err
+    if (isDiskFull(err)) throw fail('disk-full', '电脑磁盘空间不足')
     throw fail('COPY_FAILED', '复制文件时出错了')
   }
   const item = {
-    id: randomBytes(6).toString('hex'),
+    id,
     kind: 'file',
     dir: 'to-guests',
     name: clean,
@@ -1546,13 +1609,13 @@ async function shareSkill(r, want, from) {
   try {
     await runCapture('zip', ['-r', '-q', '-X', zipPath, '.'], { cwd: skill.dir })
     const stat = await fsp.stat(zipPath)
-    if (stat.size > MAX_FILE_BYTES) throw fail('TOO_LARGE', '技能包超过 2 GB 上限')
+    if (stat.size > MAX_ARCHIVE_BYTES) throw fail('TOO_LARGE', '技能包超过 2 GiB 上限')
     const filesDir = join(r.dir, 'files')
     await fsp.mkdir(filesDir, { recursive: true })
     const clean = safeName(`${skill.id}.skill.zip`)
     const id = randomBytes(6).toString('hex')
     const dest = join(filesDir, `${id}-${clean}`)
-    const hasher = makeHasher()
+    const hasher = makeHasher(MAX_ARCHIVE_BYTES)
     await pipeline(createReadStream(zipPath), hasher.stream, createWriteStream(dest))
     const item = {
       id,
@@ -1973,13 +2036,13 @@ async function shareLocalPlugin(r, want, from) {
       { cwd: hit.dir },
     )
     const stat = await fsp.stat(zipPath)
-    if (stat.size > MAX_FILE_BYTES) throw fail('TOO_LARGE', '插件包超过 2 GB 上限')
+    if (stat.size > MAX_ARCHIVE_BYTES) throw fail('TOO_LARGE', '插件包超过 2 GiB 上限')
     const filesDir = join(r.dir, 'files')
     await fsp.mkdir(filesDir, { recursive: true })
     const clean = safeName(`${basename(hit.dir)}.plugin.zip`)
     const id = randomBytes(6).toString('hex')
     const dest = join(filesDir, `${id}-${clean}`)
-    const hasher = makeHasher()
+    const hasher = makeHasher(MAX_ARCHIVE_BYTES)
     await pipeline(createReadStream(zipPath), hasher.stream, createWriteStream(dest))
     const item = {
       id,
@@ -2036,6 +2099,45 @@ function qrDataUrl(text) {
   qr.make()
   const svg = qr.createSvgTag({ cellSize: 6, margin: 3, scalable: true })
   return 'data:image/svg+xml;base64,' + Buffer.from(svg, 'utf8').toString('base64')
+}
+
+function describeLibraryShare(snapshot) {
+  return [
+    snapshot.entries.length ? `${snapshot.entries.length} 份资料` : '',
+    snapshot.messages.length ? `${snapshot.messages.length} 条会话消息` : '',
+  ].filter(Boolean).join(' · ')
+}
+
+async function publishLibraryShare(selected, { id, at, snapshot, attachments }, record) {
+  function checkRoom() {
+    if (room !== selected) throw shareError('room-changed', 409)
+    if (selected.items.length >= MAX_ITEMS) throw shareError('room-full', 507)
+  }
+  checkRoom()
+  const item = {
+    id, at, kind: 'library-share', name: snapshot.title, from: selected.hostName, dir: 'to-guests',
+    shared: snapshot, attachments,
+  }
+  await record((commit) => {
+    checkRoom()
+    commit()
+    selected.items.push(item)
+  })
+  return publicItem(item)
+}
+
+async function withLibraryUpload(req, name, save) {
+  await fsp.mkdir(ROOT, { recursive: true, mode: 0o700 })
+  const dir = await fsp.mkdtemp(join(ROOT, 'library-upload-'))
+  try {
+    await fsp.mkdir(join(dir, 'files'), { mode: 0o700 })
+    const attachment = await receiveFile({ dir, items: [] }, req, {
+      name, isAvailable: () => !req.aborted,
+    })
+    return await save({ name: attachment.name, path: attachment.path })
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true })
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -2112,7 +2214,8 @@ async function handleGuest(r, req, res) {
         hostName: r.hostName,
         expiresAt: r.expiresAt,
         serverNow: Date.now(),
-        maxFileBytes: MAX_FILE_BYTES,
+        maxFileBytes: MAX_GUEST_FILE_BYTES,
+        directUpload: directGuestUpload(r, req),
         participants: ps.length,
         online: ps.filter((p) => Date.now() - p.lastSeen < ONLINE_WINDOW_MS).length,
       },
@@ -2145,6 +2248,7 @@ async function handleGuest(r, req, res) {
         name: u.searchParams.get('name') || 'file',
         dir: 'to-host',
         from: g.name,
+        maxBytes: directGuestUpload(r, req) ? MAX_GUEST_FILE_BYTES : MAX_RELAY_REQUEST_BYTES,
       })
       sendJson(res, 200, { ok: true, item: publicItem(item) })
     } catch (err) {
@@ -2152,6 +2256,7 @@ async function handleGuest(r, req, res) {
       if (room !== r) return sendGuestClosed(res)
       if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: err.message, maxFileBytes: err.maxFileBytes })
       else if (code === 'ROOM_FULL') sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
+      else if (code === 'disk-full' || isDiskFull(err)) sendJson(res, 507, { ok: false, error: '电脑磁盘空间不足' })
       else sendJson(res, 500, { ok: false, error: '上传中断' })
     }
     return
@@ -2172,24 +2277,31 @@ async function handleGuest(r, req, res) {
       sendJson(res, 400, { ok: false, error: '文件大小不对' })
       return
     }
-    if (size > MAX_FILE_BYTES) {
-      sendJson(res, 413, { ok: false, error: '文件超过 2 GB 上限' })
+    if (size > MAX_GUEST_FILE_BYTES) {
+      sendJson(res, 413, { ok: false, error: fileTooLarge(MAX_GUEST_FILE_BYTES).message })
       return
     }
     if (r.items.length >= MAX_ITEMS) {
       sendJson(res, 507, { ok: false, error: '房间里的东西太多了' })
       return
     }
+    try {
+      await checkFreeSpace(r.dir, size)
+    } catch (error) {
+      if (error.code === 'disk-full') return sendJson(res, 507, { ok: false, error: '电脑磁盘空间不足' })
+      throw error
+    }
+    if (room !== r) return sendGuestClosed(res)
     const now = Date.now()
     for (const [key, up] of r.uploads) {
-      if (now - up.at > 30 * 60_000) {
+      if (!up.pending && now - up.at > 30 * 60_000) {
         r.uploads.delete(key)
-        try {
-          unlinkSync(up.tmp)
-        } catch {
-          /* ignore */
-        }
+        void fsp.rm(up.tmp, { force: true }).catch(() => {})
       }
+    }
+    if (r.uploads.size >= MAX_ITEMS) {
+      sendJson(res, 507, { ok: false, error: '上传任务太多了，请稍后再试' })
+      return
     }
     const id = randomBytes(8).toString('hex')
     const clean = safeName(body.name || 'file')
@@ -2216,7 +2328,7 @@ async function handleGuest(r, req, res) {
       sendJson(res, 404, { ok: false, error: '这个上传已经过期' })
       return
     }
-    if (Number(u.searchParams.get('i')) !== up.chunks) {
+    if (up.pending || Number(u.searchParams.get('i')) !== up.chunks) {
       sendJson(res, 409, { ok: false, error: '分片顺序不对' })
       return
     }
@@ -2229,24 +2341,34 @@ async function handleGuest(r, req, res) {
       sendJson(res, 413, { ok: false, error: '文件比预期大' })
       return
     }
+    const limit = Math.min(CHUNK_BYTES, up.size - up.received)
+    let received = 0
     const meter = new Transform({
+      highWaterMark: FILE_BUFFER_BYTES,
       transform(chunk, _enc, cb) {
+        received += chunk.length
+        if (received > limit) return cb(shareError('invalid-chunk-size', 413))
         up.hash.update(chunk)
         cb(null, chunk)
       },
     })
+    up.pending = true
     try {
-      await pipeline(req, meter, createWriteStream(up.tmp, { flags: 'a' }))
-    } catch {
-      if (room !== r) return sendGuestClosed(res)
-      sendJson(res, 500, { ok: false, error: '这一片没传完' })
-      return
-    }
-    if (room !== r) {
+      await writeUpload(req, meter, createWriteStream(up.tmp, {
+        flags: 'a', mode: 0o600, highWaterMark: FILE_BUFFER_BYTES,
+      }), r.transfer.signal)
+      if (room !== r) throw shareError('closed', 410)
+      if (!received) throw shareError('invalid-chunk-size', 400)
+    } catch (error) {
+      r.uploads.delete(up.id)
       await fsp.rm(up.tmp, { force: true }).catch(() => {})
-      return sendGuestClosed(res)
+      if (room !== r) return sendGuestClosed(res)
+      if (isDiskFull(error)) return sendJson(res, 507, { ok: false, error: '电脑磁盘空间不足' })
+      return sendJson(res, error.status || 500, { ok: false, error: '这一片没传完，请重新发送文件' })
+    } finally {
+      up.pending = false
     }
-    up.received += declared
+    up.received += received
     up.chunks += 1
     up.at = Date.now()
     sendJson(res, 200, { ok: true, received: up.received, chunks: up.chunks })
@@ -2260,15 +2382,19 @@ async function handleGuest(r, req, res) {
       sendJson(res, 404, { ok: false, error: '这个上传已经过期' })
       return
     }
+    if (up.pending) return sendJson(res, 409, { ok: false, error: '文件正在保存' })
     if (up.received !== up.size) {
       sendJson(res, 400, { ok: false, error: '还差 ' + (up.size - up.received) + ' 字节没传完' })
       return
     }
     const finalPath = join(r.dir, 'files', `${id}-${up.name}`)
+    up.pending = true
     try {
       await fsp.rename(up.tmp, finalPath)
-    } catch {
+    } catch (error) {
+      up.pending = false
       if (room !== r) return sendGuestClosed(res)
+      if (isDiskFull(error)) return sendJson(res, 507, { ok: false, error: '电脑磁盘空间不足' })
       sendJson(res, 500, { ok: false, error: '保存失败' })
       return
     }
@@ -2345,52 +2471,84 @@ async function handleGuest(r, req, res) {
       item: publicItem(item),
       card: item.card || null,
       text: item.kind === 'note' ? item.text : null,
+      shared: item.shared,
     })
     return
   }
 
-  if (action === 'download' && req.method === 'GET' && seg[4]) {
+  if (action === 'download' && (req.method === 'GET' || req.method === 'HEAD') && seg[4]) {
     const item = r.items.find((i) => i.id === seg[4])
-    if (!item || (item.kind !== 'file' && item.kind !== 'skill' && item.kind !== 'plugin') || !item.path) {
-      sendJson(res, 404, { ok: false, error: 'not-found' })
-      return
-    }
-    streamFile(res, item.path, item.name)
-    return
+    const attachment = itemAttachment(item, u.searchParams.get('fileId'))
+    if (!attachment) return sendJson(res, 404, { ok: false, error: 'not-found' })
+    return streamFile(req, res, attachment.path, attachment.name, { signal: r.transfer.signal })
   }
 
   sendJson(res, 404, { ok: false, error: 'not-found' })
 }
 
-function streamFile(res, path, name) {
-  let stat
-  try {
-    stat = statSync(path)
-  } catch {
-    sendJson(res, 404, { ok: false, error: 'missing-file' })
-    return
-  }
-  if (res.headersSent) return
-  res.writeHead(200, {
-    'content-type': 'application/octet-stream',
-    'content-length': stat.size,
-    'content-disposition': `attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(name || 'file')}`,
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  })
-  readStream(res, path)
+function itemAttachment(item, fileId) {
+  if (item?.kind === 'library-share') return item.attachments.get(fileId)
+  if (item?.path && ['file', 'skill', 'plugin'].includes(item.kind)) return item
+  return null
 }
 
-function readStream(res, path) {
-  const stream = createReadStream(path)
-  stream.on('error', () => {
-    try {
-      res.destroy()
-    } catch {
-      /* ignore */
+const INLINE_LIBRARY_TYPES = new Map([
+  ['pdf', 'application/pdf'], ['png', 'image/png'], ['jpeg', 'image/jpeg'],
+  ['jpg', 'image/jpeg'], ['gif', 'image/gif'], ['webp', 'image/webp'],
+])
+
+function downloadRange(value, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value || '')
+  if (!match || (!match[1] && !match[2])) return null
+  const [, first, last] = match
+  const start = first ? Number(first) : Math.max(0, size - Number(last))
+  const end = first && last ? Math.min(Number(last), size - 1) : size - 1
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end) return false
+  return { start, end }
+}
+
+async function streamFile(req, res, path, name, { inline = false, signal } = {}) {
+  let input, stat
+  try {
+    input = await fsp.open(path, 'r')
+    stat = await input.stat()
+    if (!stat.isFile()) throw new Error('not a file')
+  } catch {
+    await input?.close()
+    return sendJson(res, 404, { ok: false, error: 'missing-file' })
+  }
+  try {
+    if (res.headersSent || res.destroyed) return
+    if (signal?.aborted) return sendGuestClosed(res)
+    const extension = /\.([a-z]+)$/i.exec(name || '')?.[1].toLowerCase()
+    const type = inline && INLINE_LIBRARY_TYPES.get(extension)
+    const filename = encodeURIComponent(String(name || 'file').toWellFormed())
+    const revision = createHash('sha256').update(`${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`).digest('hex')
+    const etag = `"${revision}"`
+    const ifRange = req.headers['if-range']
+    const range = !ifRange || ifRange === etag ? downloadRange(req.headers.range, stat.size) : null
+    const headers = { 'accept-ranges': 'bytes', 'cache-control': 'no-store, no-transform', etag }
+    if (range === false) {
+      res.writeHead(416, { ...headers, 'content-range': `bytes */${stat.size}`, 'content-length': 0 }).end()
+      return
     }
-  })
-  stream.pipe(res)
+    res.writeHead(range ? 206 : 200, {
+      ...headers,
+      'content-type': type || 'application/octet-stream',
+      'content-length': range ? range.end - range.start + 1 : stat.size,
+      'content-disposition': `${type ? 'inline' : 'attachment'}; filename="download"; filename*=UTF-8''${filename}`,
+      'x-content-type-options': 'nosniff',
+      ...(range ? { 'content-range': `bytes ${range.start}-${range.end}/${stat.size}` } : {}),
+      ...(type ? { 'content-security-policy': "sandbox; default-src 'none'" } : {}),
+    })
+    if (req.method === 'HEAD') {
+      res.end()
+      return
+    }
+    await pipeline(input.createReadStream({ highWaterMark: FILE_BUFFER_BYTES, ...range }), res, { signal })
+  } finally {
+    await input.close()
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -2444,7 +2602,7 @@ async function hostState(req, res) {
     room: roomSnapshot(),
     defaultHostName: defaultHostName(),
     root: ROOT,
-    maxFileBytes: MAX_FILE_BYTES,
+    maxFileBytes: null,
   })
 }
 
@@ -2564,7 +2722,8 @@ async function hostShare(req, res) {
     const code = err && err.code
     if (code === 'TOO_LARGE') sendJson(res, 413, { ok: false, error: err.message, maxFileBytes: err.maxFileBytes })
     else if (code === 'ROOM_FULL') sendJson(res, 507, { ok: false, error: '房间满了' })
-    else if (code === 'ROOM_CLOSED') sendJson(res, 409, { ok: false, error: 'room-changed' })
+    else if (code === 'ROOM_CLOSED' || room !== selected) sendJson(res, 409, { ok: false, error: 'room-changed' })
+    else if (code === 'disk-full' || isDiskFull(err)) sendJson(res, 507, { ok: false, error: 'disk-full' })
     else sendJson(res, 500, { ok: false, error: 'share-failed' })
   }
 }
@@ -3114,11 +3273,10 @@ async function hostFile(req, res) {
   }
   const item = findHostRoomItem(req, res)
   if (!item) return
-  if (!item.path || !['file', 'skill', 'plugin'].includes(item.kind)) {
-    sendJson(res, 404, { ok: false, error: 'not-found' })
-    return
-  }
-  streamFile(res, item.path, item.name)
+  const query = new URL(req.url, 'http://localhost').searchParams
+  const attachment = itemAttachment(item, query.get('fileId'))
+  if (!attachment) return sendJson(res, 404, { ok: false, error: 'not-found' })
+  return streamFile(req, res, attachment.path, attachment.name)
 }
 
 /* ------------------------------------------------------------------ */
@@ -3187,6 +3345,7 @@ function describeItem(it) {
     const pk = it.pack || {}
     return `[插件包 · ${who}] ${pk.count || 0} 个插件：${(pk.names || []).join(', ')}\n插件码 ${pk.code}`
   }
+  if (it.kind === 'library-share') return `[资料 · ${who}] ${it.name}（${describeLibraryShare(it.shared)}）`
   return `[文件 · ${who}] ${it.name}（${fmtBytes(it.size)}）\n本地路径 ${it.path}\nsha256 ${String(it.sha256 || '').slice(0, 16)}`
 }
 
@@ -3349,7 +3508,7 @@ function mobileItem(item) {
 }
 
 function fullMobileItem(item) {
-  return { ...mobileItem(item), text: item.text, card: item.card, pack: item.pack }
+  return { ...mobileItem(item), text: item.text, card: item.card, pack: item.pack, shared: item.shared }
 }
 
 async function inboxSnapshot() {
@@ -3370,7 +3529,7 @@ async function mobileState(_req, res) {
   }
   sendJson(res, 200, {
     ok: true, hostId: INSTANCE_ID, defaultHostName: defaultHostName(), room: current, inbox,
-    features: { manage: true, roomDetails: true },
+    features: { manage: true, roomDetails: true, library: true, desktopUnlimitedFiles: true },
   })
 }
 
@@ -3665,23 +3824,36 @@ async function mobileReadItem(req, res) {
   sendJson(res, 200, { ok: true, item: fullMobileItem(item) })
 }
 
-async function mobileDownload(req, res) {
-  const item = await findMobileItem(req, { legacyRoom: true })
-  if (!item?.path || !['file', 'skill', 'plugin'].includes(item.kind)) throw shareError('not-found', 404)
-  if (item.size > MOBILE_DOWNLOAD_BYTES) throw shareError('too-large', 413)
-  const file = await fsp.open(item.path, 'r')
+async function mobileFileData(attachment) {
+  const { size, name, path } = attachment
+  if (size > MOBILE_DOWNLOAD_BYTES) throw shareError('too-large', 413)
+  const file = await fsp.open(path, 'r')
   try {
-    const data = Buffer.alloc(item.size + 1)
-    const { bytesRead } = await file.read(data, { length: data.length })
-    if (bytesRead !== item.size) throw shareError('file-changed', 409)
-    sendJson(res, 200, { ok: true, name: item.name, base64: data.subarray(0, bytesRead).toString('base64') })
+    const data = Buffer.alloc(size + 1)
+    let offset = 0
+    while (offset < data.length) {
+      const { bytesRead } = await file.read(data, { offset, length: data.length - offset })
+      if (!bytesRead) break
+      offset += bytesRead
+    }
+    if (offset !== size) throw shareError('file-changed', 409)
+    return { name, size, base64: data.subarray(0, size).toString('base64') }
   } finally {
     await file.close()
   }
 }
 
+async function mobileDownload(req, res) {
+  const item = await findMobileItem(req, { legacyRoom: true })
+  const query = new URL(req.url, 'http://localhost').searchParams
+  const attachment = itemAttachment(item, query.get('fileId'))
+  if (!attachment) throw shareError('not-found', 404)
+  const { name, base64 } = await mobileFileData(attachment)
+  sendJson(res, 200, { ok: true, name, base64 })
+}
+
 async function hostRemoteInbox(_req, res) {
-  sendJson(res, 200, { ok: true, ...await inboxSnapshot() })
+  sendJson(res, 200, { ok: true, maxFileBytes: null, ...await inboxSnapshot() })
 }
 
 async function hostRemoteInboxItem(req, res) {
@@ -3693,7 +3865,7 @@ async function hostRemoteInboxItem(req, res) {
 async function hostRemoteInboxFile(req, res) {
   const item = await remoteInbox.get(new URL(req.url, 'http://localhost').searchParams.get('id'))
   if (!item?.path) throw shareError('not-found', 404)
-  streamFile(res, item.path, item.name)
+  return streamFile(req, res, item.path, item.name)
 }
 
 async function hostRemoteInboxImport(req, res) {
@@ -3883,20 +4055,21 @@ async function hostRemoteInboxSend(req, res) {
 
 async function hostRemoteInboxUpload(req, res) {
   const name = new URL(req.url, 'http://localhost').searchParams.get('name') || 'file'
-  if (Number(req.headers['content-length']) > MAX_FILE_BYTES) throw shareError('too-large', 413)
   const item = await remoteInbox.add((bucket) => receiveFile(bucket, req, {
     name, dir: 'to-inbox', from: defaultHostName(), isAvailable: () => !req.aborted,
   }))
   sendJson(res, 200, { ok: true, item: mobileItem(item) })
 }
 
-function scopedRoute(ctx, path, method, handler, mobile, raw = false) {
+function scopedRoute(ctx, path, method, handler, mobile, raw = false, ownerOnly = false) {
   return ctx.webServer.register({
     kind: 'exact',
     path,
     auth: 'required',
     handler: async (req, res, peer) => {
-      if (hostRejection(ctx, req, res, peer, true)) return
+      if (ownerOnly) {
+        if (peer?.principal?.kind !== 'owner') return sendJson(res, 403, { ok: false, error: 'owner-required' })
+      } else if (hostRejection(ctx, req, res, peer, true)) return
       if (req.method !== method) return sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
       if (method === 'POST') {
         if (!mobile && !hostHeaderOk(req)) return sendJson(res, 403, { ok: false, error: 'forbidden' })
@@ -3914,6 +4087,9 @@ function scopedRoute(ctx, path, method, handler, mobile, raw = false) {
           ENOENT: [404, 'not-found'], BAD_CODE: [400, 'invalid-pack'],
           BAD_ZIP: [400, 'archive-invalid'], BAD_SKILL: [400, 'archive-invalid'], BAD_PLUGIN: [400, 'archive-invalid'],
           ALREADY_THERE: [409, 'already-installed'],
+          LIBRARY_INVALID: [400, 'invalid-material'], LIBRARY_TOO_LARGE: [413, 'too-large'],
+          LIBRARY_NOT_FOUND: [404, 'not-found'], LIBRARY_UNSAFE_FILE: [400, 'invalid-file'],
+          LIBRARY_FILE_CHANGED: [409, 'file-changed'], ENOSPC: [507, 'disk-full'], EDQUOT: [507, 'disk-full'],
         }
         const [status, code] = error.status ? [error.status, error.code] : (known[error.code] || [500, 'request-failed'])
         sendJson(res, status, { ok: false, error: code })
@@ -4004,6 +4180,23 @@ export function apply(ctx) {
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/install-requests/decision', 'POST', hostDecideInstall, false))
   for (const [route, method, handler, raw] of remoteInboxRoutes) {
     ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/remote-inbox' + route, method, handler, false, raw))
+  }
+
+  const sessions = createLibrarySessions(ctx, libraryStore)
+  const collector = createLibraryCollector(ctx, sessions)
+  ctx.effect(() => sessions.start())
+  ctx.effect(() => collector.dispose)
+  const libraryRoutes = createLibraryRoutes({
+    store: libraryStore, sessions, collector, getRoom: () => room, getInboxItem: remoteInbox.get,
+    withUpload: withLibraryUpload, publish: publishLibraryShare, sendJson, readBody: readMobileBody,
+    streamFile, requireMobileHost, mobileFileData,
+  })
+  for (const [route, method, handler, raw] of libraryRoutes.desktop) {
+    ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/library' + route, method, handler, false, raw, true))
+  }
+  // The mobile bridge carries a host cookie, so library reads also require a separate owner grant.
+  for (const [route, handler] of libraryRoutes.mobile) {
+    ctx.effect(() => scopedRoute(ctx, MOBILE_PREFIX + 'library/' + route, 'POST', handler, true, false, true))
   }
 
   try {

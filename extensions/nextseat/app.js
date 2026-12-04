@@ -4,7 +4,8 @@ const prefix = '/api/dsh-nearby/mobile/'
 const byId = (id) => document.getElementById(id)
 const MiB = 1024 * 1024
 const nativeFileLimit = 8 * MiB
-const kinds = { file: '文件', note: '留言', card: '提示词', skill: '技能包', plugin: '本地插件包', pack: '插件组合' }
+const kinds = { file: '文件', note: '留言', card: '提示词', skill: '技能包', plugin: '本地插件包', pack: '插件组合', 'library-share': '资料分享' }
+const libraryKinds = new Map([...Object.entries(kinds), ['note', '便签'], ['link', '链接'], ['conversation', '会话摘录']])
 const packActions = { install: '安装', enable: '启用', 'manual-update': '需手动更新', skip: '已安装' }
 const installStatuses = { pending: '待确认', running: '处理中', succeeded: '已完成', failed: '失败', rejected: '已拒绝', cancelled: '已取消' }
 const errors = {
@@ -23,6 +24,7 @@ const errors = {
   'empty-card': '请输入提示词正文。',
   'not-found': '这条内容已移除，请刷新列表。',
   'file-changed': '文件已更改，请刷新列表。',
+  'library-code-invalid': '访问码不正确、已用过或已过期。请在所选电脑上生成新码。',
   'skill-not-found': '所选技能已移除，请重新打开技能列表。',
   'plugin-not-found': '所选本地插件已移除，请重新打开插件列表。',
   'plugin-list-changed': '电脑上的插件列表已变更，请重新勾选要分享的插件。',
@@ -58,6 +60,7 @@ const catalogConfig = {
 const catalogs = new Map()
 const drafts = new Map()
 const draftStores = new Map()
+const libraryWrites = new Map()
 const invalidRooms = new Set()
 const emptyCard = () => ({ title: '', body: '', tags: '' })
 let snapshot = null
@@ -66,7 +69,8 @@ let scope = 'inbox'
 let selectedRoom = null
 let busy = false
 let online = false
-let connectionText = '正在连接已配对的电脑…'
+const connectingText = '正在连接已配对的电脑…'
+let connectionText = connectingText
 let stateRead = null
 let nearbyRead = null
 let roomQrKey = ''
@@ -85,6 +89,7 @@ let composerDraft = null
 let shownAttachment = null
 let packDraft = null
 let previewHost = ''
+let librarySession = null
 
 function selectedDevice() {
   return window.__DSH_EXTENSION__?.device?.deviceId || ''
@@ -159,11 +164,11 @@ function recordableDrafts(device) {
   return JSON.stringify(records)
 }
 
-async function storageKey(deviceId) {
-  if (/^[A-Za-z0-9_.-]{1,100}$/.test(deviceId)) return `drafts.v1.device-${deviceId}`
+async function storageKey(deviceId, namespace = 'drafts.v1') {
+  if (/^[A-Za-z0-9_.-]{1,100}$/.test(deviceId)) return `${namespace}.device-${deviceId}`
   const digest = await globalThis.crypto?.subtle?.digest('SHA-256', new TextEncoder().encode(deviceId))
   if (!digest) return ''
-  return `drafts.v1.hash-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
+  return `${namespace}.hash-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
 async function restoreDrafts(deviceId) {
@@ -313,6 +318,7 @@ function openSheet(id, title) {
   if (!sheet.open) sheet.showModal()
   sheet.scrollTop = 0
   byId('sheet-close').focus({ preventScroll: true })
+  if (id === 'install-panel') renderInstallPanel()
   updateControls()
   if (catalogConfig[id]) void loadCatalog(id)
 }
@@ -404,6 +410,10 @@ function confirmAction(text, label, danger = false) {
   })
 }
 
+function canEditPrompt(draft, chosen) {
+  return Boolean(draft && (chosen || (draft.room && hasCardDraft(draft.card))))
+}
+
 function updateControls() {
   const canAct = online && !busy
   const chosen = destination()
@@ -411,29 +421,39 @@ function updateControls() {
   const draft = draftFor()
   const selectedPacks = Boolean(byId('pack-list').querySelector('input:checked'))
   byId('sheet-close').disabled = busy
-  byId('destination-switch').disabled = busy
   byId('join-room').disabled = busy
   byId('device-info').disabled = busy
   byId('to-inbox').disabled = busy || !snapshot?.hostId
   byId('to-room').disabled = busy || !roomAvailable()
   byId('open-room-panel').disabled = !canAct
+  byId('open-library').disabled = busy || !snapshotDevice || selectedDevice() !== snapshotDevice
+  byId('view-room-drafts').disabled = busy
+  byId('paste-code').disabled = busy || !canManage
+  byId('install-inbox').disabled = busy
   byId('move-to-inbox').disabled = busy || !snapshot?.hostId
   byId('composer-fields').disabled = busy || !draft || (scope === 'inbox' && !chosen)
   byId('attachment-button').disabled = !chosen
+  const editPrompt = canEditPrompt(draft, chosen)
+  const closedRoomPrompt = editPrompt && !chosen
+  byId('new-card').disabled = !editPrompt
+  byId('card-destination-hint').hidden = !closedRoomPrompt
+  byId('card').noValidate = closedRoomPrompt
+  byId('add-card').disabled = busy || !editPrompt
+  byId('add-card').textContent = closedRoomPrompt ? '保存提示词草稿' : '加入待发送内容'
   byId('draft-attachments').querySelectorAll('button').forEach((el) => { el.disabled = busy })
   byId('send').disabled = !canAct || !chosen || !(draft?.text.trim() || draft?.attachment)
   byId('pack-controls').disabled = busy || !packDraft
   byId('receive-pack-controls').disabled = busy || !canManage
   byId('receive-pack').querySelector('[type="submit"]').disabled = !canAct
   byId('room-controls').disabled = !canAct
-  byId('invite-room').disabled = !canAct
-  byId('room-settings').disabled = !canAct
   byId('match').querySelector('[type="submit"]').disabled = busy
   byId('refresh').disabled = busy || Boolean(stateRead)
   byId('upload').disabled = busy || !chosen || typeof window.__dshExtension?.pickFiles !== 'function'
   byId('share-pack').disabled = !chosen || !selectedPacks
   byId('export-pack').disabled = !canAct || !canManage || !selectedPacks
-  byId('items').querySelectorAll('button, select').forEach((el) => { el.disabled = !canAct })
+  for (const id of ['items', 'install-items']) {
+    byId(id).querySelectorAll('button, select').forEach((el) => { el.disabled = !canAct })
+  }
 }
 
 function relayActive(state) {
@@ -543,18 +563,23 @@ function renderRoom() {
   if (byId('relay-state').textContent !== relayText) byId('relay-state').textContent = relayText
 }
 
-function largeFileInstructions(chosen, action = '上传') {
+function largeFileInstructions(chosen, action = '上传', sharedFile = false) {
+  if (scope === 'room' && (!chosen || (chosen.room && !roomAvailable(chosen.room)))) {
+    return '原房间已关闭或更换。请先选定电脑收件箱或仍在开放的房间，再查看该去向的大文件发送方式。'
+  }
   const inbox = chosen?.target?.scope === 'inbox' || (!chosen && scope === 'inbox')
+  const openShare = '找到这条资料分享，展开后点文件名保存。'
   if (!hasFeature('manage')) {
     if (inbox) return '升级电脑上的邻座后，可在电脑收件箱收发更大的文件。'
-    if (action === '下载') return '在同一台电脑的邻座中找到这条文件记录并保存。'
+    if (action === '下载') return `在同一台电脑的邻座中${sharedFile ? openShare : '找到这条文件记录并保存。'}`
     return '可在房间访客页上传，文件会发给房主。'
   }
   const entry = '打开同一台电脑的邻座，也可在 App 里打开「电脑插件 → 邻座」（需配对设备有管理权限）。'
   const place = inbox ? '电脑收件箱' : snapshot?.room?.name || '当前房间'
-  if (action === '下载') return `${entry}在「${place}」找到这条记录，点「保存文件」。`
+  if (action === '下载') return `${entry}在「${place}」${sharedFile ? openShare : '找到这条记录，点「保存文件」。'}`
   const sendLabel = inbox ? '发到收件箱' : '发到房间'
   const steps = `选择「${place}」，点「添加附件 → 文件」，选好后点「${sendLabel}」。`
+  if (hasFeature('desktopUnlimitedFiles')) return `${entry}${steps}可上传的文件大小取决于这台电脑的可用存储空间。`
   const limit = inbox ? '收件箱单个文件最多 2 GiB。' : snapshot?.room?.relay?.state === 'up'
     ? '启用远程访客链接时，房间单个文件最多 95 MiB。电脑收件箱单个文件最多 2 GiB。' : ''
   return `${entry}${steps}${limit}`
@@ -575,28 +600,24 @@ function renderDestinations() {
   const active = roomAvailable(room)
   const inbox = scope === 'inbox'
   const selected = selectedRoom
-  const audience = inbox ? '房间访客看不到' : '房间访客可见'
-  document.documentElement.dataset.destination = scope
+  const roomSelected = !inbox && roomAvailable(selected)
   document.documentElement.dataset.connection = online ? 'online' : 'offline'
-  byId('destination-name').textContent = inbox ? '电脑收件箱' : selected?.name || '当前房间'
-  byId('audience').textContent = audience
-  byId('audience').hidden = !inbox && !roomAvailable(selected)
-  byId('composer-target').textContent = byId('audience').hidden ? '' : audience
+  byId('room-action-label').textContent = active ? '邀请访客' : '开房邀请'
+  byId('room-action-hint').textContent = active ? `房间码 ${snapshot.room.code} · ${snapshot.room.onlineCount ?? 0} 人在线` : '创建访客房间'
+  byId('open-library').hidden = !hasFeature('library')
+  byId('composer-target').textContent = inbox && snapshot?.hostId ? `发给 ${hostName()}`
+    : roomSelected ? `发到 ${selected.name}` : ''
   byId('send').textContent = inbox ? '发到收件箱' : '发到房间'
-  byId('room-context').hidden = inbox || !roomAvailable(selected)
-  byId('room-context').textContent = active ? `房间码 ${snapshot.room.code} · ${snapshot.room.onlineCount ?? 0} 人在线` : ''
-  byId('invite-room').hidden = byId('room-context').hidden || !guestUrl(snapshot?.room?.joinUrl)
-  byId('room-settings').hidden = byId('room-context').hidden
   const pending = installRequests.filter(({ status }) => status === 'pending').length
-  byId('install-inbox').hidden = !hasFeature('manage') || (inbox ? pending === 0 : !installRequests.length)
-  byId('install-inbox').textContent = pending ? `安装请求（${pending} 条待确认）` : '查看安装请求'
+  byId('install-inbox').hidden = !hasFeature('manage')
+  byId('install-inbox').textContent = pending ? `安装申请（${pending} 待确认）` : '安装申请'
   byId('to-inbox').setAttribute('aria-pressed', String(inbox))
-  byId('inbox-option-hint').textContent = snapshot && !snapshot.hostId ? '升级电脑上的邻座后可用' : '房间访客看不到'
-  byId('to-room').setAttribute('aria-pressed', String(!inbox && roomAvailable(selected)))
-  byId('room-option-name').textContent = active ? room.name : '当前房间'
-  byId('room-option-hint').textContent = active ? '房间访客可见' : snapshot ? '这台电脑没有开放的房间' : '正在读取房间…'
-  byId('open-room-panel').hidden = !online || active
+  byId('inbox-option-hint').textContent = snapshot && !snapshot.hostId ? '升级电脑邻座后可用' : '房间访客看不到'
+  byId('to-room').setAttribute('aria-pressed', String(roomSelected))
+  byId('room-option-name').textContent = active ? room.name : '访客房间'
+  byId('room-option-hint').textContent = active ? '房间访客可见' : snapshot ? '开房后可发送' : '正在读取房间…'
   const unsent = [...drafts.values()].filter((draft) => draft.room && draft.device === draftDevice() && !currentRoom(draft.room) && hasDraftContent(draft))
+  byId('view-room-drafts').hidden = !unsent.length
   const signal = JSON.stringify(unsent.map(({ room: old }) => [old.id, old.name]))
   if (signal === draftListSignal) return
   draftListSignal = signal
@@ -618,6 +639,8 @@ function renderComposer() {
   const draft = draftFor()
   const textarea = byId('compose-text')
   const switched = composerDraft !== draft
+  byId('card-draft-dot').hidden = !draft || !hasCardDraft(draft.card)
+  byId('new-card').setAttribute('aria-label', byId('card-draft-dot').hidden ? '提示词' : '继续编辑提示词草稿')
   if (switched || textarea.value !== (draft?.text || '')) {
     composerDraft = draft
     textarea.value = draft?.text || ''
@@ -682,17 +705,18 @@ function moveDraftToInbox() {
 }
 
 function renderState() {
+  syncLibraryConnection()
   const chosen = destination()
   const directed = Boolean(snapshot?.hostId)
   byId('host-name').textContent = hostName()
-  byId('device-info').setAttribute('aria-label', `查看所选电脑 ${hostName()}`)
+  byId('connection-state').textContent = online ? '已连接' : connectionText === connectingText ? '连接中' : '未连接'
   byId('device-label').textContent = `App 所选电脑 · ${hostName()}`
   renderDraftRetention()
-  byId('status').hidden = online
+  byId('status').hidden = online || connectionText === connectingText
   if (byId('status').textContent !== connectionText) byId('status').textContent = connectionText
   byId('upgrade').hidden = !snapshot || directed
   byId('upload-unavailable').hidden = typeof window.__dshExtension?.pickFiles === 'function'
-  byId('upload-limit').textContent = `每个文件最多 ${directed ? 8 : 1} MiB`
+  byId('upload-limit').textContent = `本页支持单个文件最大 ${directed ? 8 : 1} MiB。`
   byId('select-skill').hidden = !directed
   byId('select-pack').hidden = !directed
   byId('paste-code').hidden = !hasFeature('manage')
@@ -703,6 +727,7 @@ function renderState() {
   renderDestinations()
   renderRoom()
   renderFeed(chosen)
+  renderInstallPanel()
   renderComposer()
   updateControls()
 }
@@ -760,6 +785,7 @@ function disconnect(text) {
 }
 
 function refresh(manual = false) {
+  syncLibraryConnection()
   if (stateRead) return stateRead
   const device = selectedDevice()
   const restored = restoreDrafts(device)
@@ -776,7 +802,7 @@ function refresh(manual = false) {
     updateControls()
     if (online && isSheet('nearby-panel')) void refreshNearby()
     for (const id of Object.keys(catalogConfig)) if (online && isSheet(id)) void loadCatalog(id)
-    if (manual || !installsLoaded || scope === 'inbox' || installRequests.some((item) => ['pending', 'running'].includes(item.status))) {
+    if (manual || !installsLoaded || scope === 'inbox' || isSheet('install-panel') || installRequests.some((item) => ['pending', 'running'].includes(item.status))) {
       void refreshInstallRequests()
     }
   })
@@ -849,30 +875,30 @@ function itemMeta(item) {
   return [kinds[item.kind], item.from, direction, date].filter(Boolean).join(' · ')
 }
 
-async function copyText(area) {
+async function copyText(area, report = message, active = () => true) {
   const text = area.value
-  if (!text) return
+  if (!text || !active()) return
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text)
-      message('已复制。')
+      if (active()) report('已复制。')
       return
     }
   } catch {
     // 使用文本框选区继续处理 WebView 剪贴板权限。
   }
-  if (!area.isConnected || area.value !== text) return
+  if (!active() || !area.isConnected || area.value !== text) return
   area.focus()
   area.select()
   try {
     if (document.execCommand?.('copy')) {
-      message('已复制。')
+      report('已复制。')
       return
     }
   } catch {
     // 保留选区，让用户使用系统菜单完成复制。
   }
-  message('请在文本框中长按，使用系统菜单复制。')
+  report('请在文本框中长按，使用系统菜单复制。')
 }
 
 async function inviteGuests() {
@@ -908,6 +934,589 @@ function fillDetail(node, item) {
     ? [item.card.author, ...(item.card.tags || [])].filter(Boolean).join(' · ')
     : item.pack?.names?.join(' · ')
   if (metadata) node.prepend(element('p', metadata))
+}
+
+function fileSaveControl(file, chosen, pathFields, guard = () => guardDestination(chosen)) {
+  const size = bytesText(file.size)
+  const sharedFile = Boolean(pathFields.fileId)
+  if (file.size > nativeFileLimit) {
+    return element('p', `${size} · 超过手机扩展的 8 MiB 保存上限。${largeFileInstructions(chosen, '下载', sharedFile)}`)
+  }
+  if (typeof window.__dshExtension?.saveFile !== 'function') {
+    const fileSize = sharedFile && size ? `${size} · ` : ''
+    return element('p', `${fileSize}当前 App 版本不支持保存文件。${largeFileInstructions(chosen, '下载', sharedFile)}`)
+  }
+  const save = button(size ? `保存文件 · ${size}` : '保存文件', () => void perform(async () => {
+    guard()
+    const { name, base64 } = await request(query('download', pathFields))
+    guard()
+    const { saved } = await window.__dshExtension.saveFile({ name, base64, mimeType: 'application/octet-stream' })
+    if (saved) message('文件已保存。')
+  }, false, { room: chosen.room }))
+  if (pathFields.fileId) save.setAttribute('aria-label', [`保存 ${file.name || '文件'}`, size].filter(Boolean).join(' · '))
+  return save
+}
+
+function libraryWebLink(raw) {
+  try {
+    const url = new URL(raw)
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return null
+    const link = element('a', `打开链接 · ${url.host}`)
+    link.href = url.href
+    link.rel = 'noopener noreferrer'
+    return link
+  } catch {
+    return null
+  }
+}
+
+function libraryShareContent(shared, { fileControl, textField, linkField }) {
+  const content = document.createDocumentFragment()
+  const resources = element('ul', undefined, 'catalog')
+  const showText = textField || ((_, text) => element('p', text, 'item-text'))
+  for (const entry of Array.isArray(shared.entries) ? shared.entries : []) {
+    if (!entry) continue
+    const row = element('li')
+    const kind = libraryKinds.get(entry.kind)
+    const version = Number.isSafeInteger(entry.version) ? `版本 ${entry.version}` : ''
+    const metadata = [kind, version].filter(Boolean).join(' · ')
+    row.append(element('strong', entry.title || kind || '资料'))
+    if (metadata) row.append(element('p', metadata, 'entry-meta'))
+    if (entry.text) row.append(showText('正文', entry.text))
+    if (entry.url) {
+      const link = linkField ? linkField(entry.url) : libraryWebLink(entry.url)
+      if (link) {
+        const links = element('div', undefined, 'links')
+        links.append(link)
+        row.append(links)
+      }
+    }
+    if (entry.sourceTitle || entry.excerpt) {
+      row.append(element('p', ['来源', entry.sourceTitle].filter(Boolean).join(' · '), 'entry-meta'))
+      if (entry.excerpt) row.append(showText('来源摘录', entry.excerpt))
+    }
+    for (const file of Array.isArray(entry.files) ? entry.files : []) {
+      if (typeof file?.id !== 'string' || !file.id) continue
+      const fileRow = element('div', undefined, 'item-actions')
+      fileRow.append(element('span', file.name || '文件'), fileControl(file))
+      row.append(fileRow)
+    }
+    resources.append(row)
+  }
+  const quotes = element('ul', undefined, 'pack-preview-list')
+  quotes.setAttribute('aria-label', '会话摘录')
+  for (const quote of Array.isArray(shared.messages) ? shared.messages : []) {
+    if (!quote?.text || (quote.role !== 'user' && quote.role !== 'assistant')) continue
+    const role = quote.role === 'user' ? '用户' : '助手'
+    const date = quote.at ? new Date(quote.at) : null
+    const when = date?.toJSON() ? date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) : ''
+    const row = element('li')
+    row.append(element('p', ['会话摘录', quote.title, role, when].filter(Boolean).join(' · '), 'entry-meta'))
+    row.append(showText('会话摘录', quote.text))
+    quotes.append(row)
+  }
+  if (resources.childElementCount) content.append(resources)
+  if (quotes.childElementCount) content.append(quotes)
+  if (!content.childElementCount) content.append(element('p', '这条分享没有可查看的内容。'))
+  return content
+}
+
+function renderLibraryShare(chosen, pathFields) {
+  const details = element('details', undefined, 'subpanel library-share-details')
+  const summary = element('summary', '查看共享资料')
+  const status = element('p')
+  status.setAttribute('role', 'status')
+  const retry = button('重试', readShare)
+  retry.hidden = true
+  details.append(summary, status, retry)
+  let loaded = false
+  let reading = false
+
+  function guard() {
+    guardDestination(chosen)
+    if (scope !== 'room' || !currentRoom(selectedRoom)) throw new Error(errors['room-changed'])
+    if (!details.isConnected) throw apiError(errors['not-found'], { code: 'not-found' })
+  }
+
+  function readShare() {
+    if (!details.open || !details.isConnected || reading) return
+    if (loaded) {
+      try { guard() } catch (error) {
+        details.open = false
+        message(error.message, true)
+      }
+      return
+    }
+    if (!online || busy) {
+      status.textContent = online ? '电脑正在处理其他操作，请稍后重试。' : connectionText
+      retry.hidden = false
+      return
+    }
+    const retryFocused = document.activeElement === retry
+    reading = true
+    void perform(async () => {
+      status.textContent = '正在读取资料…'
+      try {
+        guard()
+        const { item } = await request(query('item', pathFields))
+        guard()
+        if (!item?.shared || typeof item.shared !== 'object') throw new Error('资料无法读取。')
+        details.append(libraryShareContent(item.shared, {
+          fileControl: (file) => fileSaveControl(file, chosen, { ...pathFields, fileId: file.id }, guard),
+        }))
+        loaded = true
+        status.hidden = true
+        retry.hidden = true
+      } catch (error) {
+        status.textContent = '资料读取失败。'
+        retry.hidden = false
+        throw error
+      }
+    }, false, { room: chosen.room }).finally(() => {
+      reading = false
+      if (retryFocused && details.open && details.isConnected && [document.body, retry].includes(document.activeElement)) {
+        const focusTarget = loaded ? summary : retry
+        focusTarget.focus({ preventScroll: true })
+      }
+    })
+  }
+
+  function guardLink(event) {
+    if (!event.target.closest('a')) return
+    try { guard() } catch (error) {
+      event.preventDefault()
+      message(error.message, true)
+    }
+  }
+
+  details.addEventListener('toggle', readShare)
+  details.addEventListener('click', guardLink)
+  details.addEventListener('auxclick', guardLink)
+  return details
+}
+
+function libraryMatches(session) {
+  return session.device === selectedDevice() && session.device === snapshotDevice &&
+    session.hostId === snapshot?.hostId && hasFeature('library')
+}
+
+function libraryCurrent(session) {
+  return Boolean(session && librarySession === session && byId('library-panel').open &&
+    libraryMatches(session) && online && !session.paused)
+}
+
+function libraryStatus(text = '', error = false) {
+  showMessage(byId('library-status'), text, error)
+}
+
+function librarySelectors(id, values, empty, selected = '') {
+  const select = byId(id)
+  const options = [['', empty], ...values]
+  select.replaceChildren(...options.map(([value, label]) => {
+    const option = element('option', label)
+    option.value = value
+    return option
+  }))
+  if (options.some(([value]) => value === selected)) select.value = selected
+}
+
+function clearLibraryViews() {
+  for (const id of ['library-unlock', 'library-timeline', 'library-detail', 'library-retry', 'library-reconnect', 'library-more', 'library-empty']) {
+    byId(id).hidden = true
+  }
+  byId('library-unlock').reset()
+  byId('library-search').reset()
+  byId('library-events').replaceChildren()
+  byId('library-content').replaceChildren()
+  librarySelectors('library-workspace', [], '全部工作区')
+  librarySelectors('library-collection', [], '全部合集')
+}
+
+function resetLibrary() {
+  librarySession = null
+  clearLibraryViews()
+  byId('library-host').textContent = ''
+  libraryStatus()
+}
+
+function closeLibrary() {
+  resetLibrary()
+  if (byId('library-panel').open) byId('library-panel').close()
+}
+
+function pauseLibrary(session, text) {
+  session.paused = true
+  session.operation = null
+  session.retry = null
+  session.token = ''
+  session.filters = {}
+  session.before = ''
+  session.workspaces.clear()
+  session.returnTo = null
+  clearLibraryViews()
+  const reconnect = byId('library-reconnect')
+  reconnect.hidden = false
+  libraryStatus(text, true)
+  reconnect.focus({ preventScroll: true })
+}
+
+function syncLibraryConnection() {
+  const session = librarySession
+  if (!session) return
+  if (!libraryMatches(session)) {
+    closeLibrary()
+    showMessage(byId('message'), '所选电脑连接已变更，请重新打开资料库。')
+  } else if (!online && !session.paused) {
+    pauseLibrary(session, connectionText)
+  }
+}
+
+function libraryRequest(session, path, fields = {}) {
+  if (!libraryCurrent(session)) throw apiError('资料库连接已变更。', { code: 'host-changed' })
+  return request(`library/${path}`, { ...fields, hostId: session.hostId, ...(path !== 'unlock' && { token: session.token }) })
+}
+
+function showLibraryUnlock(text = '', error = false) {
+  clearLibraryViews()
+  byId('library-unlock').hidden = false
+  byId('library-paste').hidden = typeof navigator.clipboard?.readText !== 'function'
+  libraryStatus(text, error)
+}
+
+function libraryTokenValid(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9._~-]{20,512}$/.test(value)
+}
+
+async function storeLibraryToken(session, token = '') {
+  const { device, storage, storageKey: key } = session
+  if (!key) return false
+  // Finish writes from an earlier sheet before the same device restores its credential.
+  const pending = (libraryWrites.get(device) || Promise.resolve()).catch(() => {}).then(() => (
+    !token && typeof storage.remove === 'function' ? storage.remove(key) : storage.set(key, token)
+  ))
+  libraryWrites.set(device, pending)
+  try {
+    await pending
+    return true
+  } finally {
+    if (libraryWrites.get(device) === pending) libraryWrites.delete(device)
+  }
+}
+
+function setLibraryBusy(value) {
+  for (const control of byId('library-panel').querySelectorAll('form input, form select, form button, #library-events button, #library-more, #library-back, #library-content button, #library-content select')) {
+    control.disabled = value
+  }
+}
+
+async function runLibrary(session, loading, action, retry) {
+  if (!libraryCurrent(session) || session.operation) return
+  const operation = {}
+  session.operation = operation
+  session.retry = null
+  byId('library-retry').hidden = true
+  setLibraryBusy(true)
+  libraryStatus(loading)
+  const current = () => libraryCurrent(session) && session.operation === operation
+  try {
+    await action(current)
+  } catch (error) {
+    if (!current()) return
+    if (error.code === 'library-access-required') {
+      session.token = ''
+      session.filters = {}
+      session.before = ''
+      session.workspaces.clear()
+      session.returnTo = null
+      showLibraryUnlock('手机访问授权已失效，请在所选电脑上生成新的访问码。', true)
+      try {
+        await storeLibraryToken(session)
+      } catch {
+        if (current()) libraryStatus('手机访问授权已失效，且无法清除本机凭据。请在所选电脑上生成新码。', true)
+      }
+    } else if (error.code === 'library-code-invalid') {
+      libraryStatus(error.message, true)
+    } else if (error.disconnected || error.code === 'host-changed') {
+      pauseLibrary(session, error.code === 'host-changed' ? '电脑端连接已变更，请重新连接。' : error.message)
+    } else if (error.code === 'permission-denied' || error.code === 'owner-required') {
+      const text = error.code === 'permission-denied'
+        ? '这台手机的配对设备缺少文件写入权限，无法发起资料库请求。请在所选电脑的移动端设备设置中检查。'
+        : '请连接所选电脑的所有者会话再打开资料库。'
+      pauseLibrary(session, text)
+    } else {
+      libraryStatus(error.message, true)
+      session.retry = retry
+      byId('library-retry').hidden = !retry
+    }
+  } finally {
+    if (librarySession === session && session.operation === operation) {
+      session.operation = null
+      setLibraryBusy(false)
+    }
+  }
+}
+
+function openLibrary() {
+  const device = selectedDevice()
+  if (busy || !device || device !== snapshotDevice || !hasFeature('library') || byId('library-panel').open) return
+  resetLibrary()
+  const session = librarySession = { device, hostId: snapshot.hostId, token: '', filters: {}, before: '', workspaces: new Map() }
+  byId('library-host').textContent = `所选电脑 · ${hostName()}`
+  byId('library-panel').showModal()
+  byId('library-panel').scrollTop = 0
+  byId('library-close').focus({ preventScroll: true })
+  if (online) startLibrary(session)
+  else pauseLibrary(session, connectionText)
+}
+
+function startLibrary(session) {
+  void runLibrary(session, '正在连接资料库…', async (current) => {
+    const storage = window.__dshExtension?.storage
+    try {
+      if (typeof storage?.get === 'function' && typeof storage?.set === 'function') {
+        const key = await storageKey(session.device, 'library.v1')
+        if (!current()) return
+        if (key) {
+          session.storage = storage
+          session.storageKey = key
+          await libraryWrites.get(session.device)?.catch(() => {})
+          if (!current()) return
+          const saved = await storage.get(key)
+          if (!current()) return
+          session.token = libraryTokenValid(saved) ? saved : ''
+        }
+      }
+    } catch {
+      // A code can still unlock the library when App storage is unavailable.
+    }
+    if (!current()) return
+    if (session.token) await readLibraryPage(session, current)
+    else showLibraryUnlock()
+  }, () => startLibrary(session))
+}
+
+function unlockLibrary(code) {
+  const session = librarySession
+  if (!libraryCurrent(session) || session.operation) return
+  const normalized = code.trim().toUpperCase().replace(/[\s-]/g, '')
+  if (!/^[A-Z2-9]{8}$/.test(normalized)) {
+    libraryStatus('请输入两组各 4 个字符的访问码。', true)
+    return
+  }
+  byId('library-code').value = ''
+  void runLibrary(session, '正在验证访问码…', async (current) => {
+    const { token } = await libraryRequest(session, 'unlock', { code: `${normalized.slice(0, 4)}-${normalized.slice(4)}` })
+    if (!current()) return
+    if (!libraryTokenValid(token)) throw new Error('电脑返回的授权凭据无效，请重新生成访问码。')
+    session.token = token
+    byId('library-unlock').hidden = true
+    session.saved = await storeLibraryToken(session, token).catch(() => false)
+    if (current()) await readLibraryPage(session, current)
+  }, () => {
+    if (session.token) loadLibraryTimeline(session)
+    else unlockLibrary(normalized)
+  })
+}
+
+function libraryDate(value, options = { dateStyle: 'medium', timeStyle: 'short' }) {
+  const date = new Date(value)
+  return value && Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN', options) : ''
+}
+
+function renderLibraryEvents(session, events) {
+  const list = byId('library-events')
+  let group = list.lastElementChild
+  for (const event of events) {
+    const shared = event?.type === 'shared'
+    if (!event || (shared ? !event.shareId : !event.itemId || !event.versionId)) continue
+    const date = libraryDate(event.at, { dateStyle: 'long' }) || '日期未记录'
+    if (group?.dataset.date !== date) {
+      group = element('section')
+      group.dataset.date = date
+      group.append(element('h3', date, 'library-day'), element('ol', undefined, 'library-events'))
+      list.append(group)
+    }
+    const kind = { saved: '收藏', revised: '更新', shared: '分享' }[event.type]
+    const meta = [libraryDate(event.at, { timeStyle: 'short' }), kind, event.number && `版本 ${event.number}`,
+      shared ? event.room?.name || event.room?.code : event.source?.title].filter(Boolean).join(' · ')
+    const row = element('li')
+    const action = button('', () => {
+      if (!libraryCurrent(session) || session.operation) return
+      session.returnTo = { action, scroll: byId('library-panel').scrollTop }
+      openLibraryDetail(session, shared ? { path: 'history', id: event.shareId }
+        : { path: 'item', id: event.itemId, versionId: event.versionId })
+    })
+    action.className = 'choice library-event'
+    action.append(element('strong', event.title || '未命名资料'), element('small', meta))
+    row.append(action)
+    group.lastElementChild.append(row)
+  }
+}
+
+async function readLibraryPage(session, current, before = '') {
+  const { events, workspaces, collections, nextBefore } = await libraryRequest(session, 'list', {
+    ...session.filters, ...(before && { before }),
+  })
+  if (!current()) return
+  if (!Array.isArray(events) || !Array.isArray(workspaces) || !Array.isArray(collections)) {
+    throw new Error('电脑返回的时间线无法读取。')
+  }
+  session.workspaces = new Map(workspaces.filter((entry) => entry?.id && entry.label).map(({ id, label }) => [id, label]))
+  librarySelectors('library-workspace', session.workspaces, '全部工作区', session.filters.workspace)
+  librarySelectors('library-collection', collections.map((name) => [name, name]), '全部合集', session.filters.collection)
+  renderLibraryEvents(session, events)
+  const empty = byId('library-empty')
+  empty.hidden = Boolean(byId('library-events').childElementCount)
+  empty.textContent = Object.values(session.filters).some(Boolean) ? '没有匹配的资料。' : '资料库还没有记录。'
+  session.before = typeof nextBefore === 'string' && nextBefore !== before ? nextBefore : ''
+  byId('library-more').hidden = !session.before
+  byId('library-unlock').hidden = true
+  byId('library-timeline').hidden = false
+  libraryStatus(session.saved === false ? '手机未能记住此授权。重新打开资料库时需要新访问码。' : '')
+}
+
+function loadLibraryTimeline(session, more = false) {
+  if (!libraryCurrent(session) || session.operation || !session.token) return
+  const before = more ? session.before : ''
+  if (more && !before) return
+  if (!more) {
+    session.before = ''
+    byId('library-events').replaceChildren()
+    byId('library-more').hidden = true
+    byId('library-empty').hidden = true
+  }
+  void runLibrary(session, '正在读取时间线…', (current) => readLibraryPage(session, current, before), () => loadLibraryTimeline(session, more))
+}
+
+function libraryCopyField(session, label, text, isLink = false) {
+  const section = element('div', undefined, 'library-copy')
+  const field = element('label', label)
+  const area = element(isLink ? 'input' : 'textarea')
+  if (!isLink) area.rows = 3
+  area.readOnly = true
+  area.value = text
+  field.append(area)
+  const active = () => libraryCurrent(session) && section.isConnected && !byId('library-detail').hidden
+  const actions = element('div', undefined, 'item-actions')
+  actions.append(button(`复制${label}`, () => void copyText(area, libraryStatus, active)))
+  const link = isLink && libraryWebLink(text)
+  if (link) {
+    const guard = (event) => { if (!active()) event.preventDefault() }
+    link.addEventListener('click', guard)
+    link.addEventListener('auxclick', guard)
+    actions.append(link)
+  }
+  section.append(field, actions)
+  return section
+}
+
+function libraryOriginalControl(session, file, selection) {
+  const size = bytesText(file.size)
+  const desktop = selection.path === 'history'
+    ? '可在所选电脑的「邻座 → 资料库」打开这条分享记录并保存原件。'
+    : '可在所选电脑的「邻座 → 资料库」打开这个版本并保存原件。'
+  if (file.size > nativeFileLimit) return element('p', `${size} · 超过手机保存上限 8 MiB。${desktop}`)
+  if (typeof window.__dshExtension?.saveFile !== 'function') return element('p', `当前 App 版本不支持保存原件。${desktop}`)
+  const save = () => void runLibrary(session, '正在读取原件…', async (current) => {
+    const { path, ...fields } = selection
+    const result = await libraryRequest(session, `${path === 'history' ? 'history-' : ''}download`, { ...fields, fileId: file.id })
+    if (!current()) return
+    const { name, size, base64 } = result
+    if (size > nativeFileLimit) throw new Error(`超过手机保存上限 8 MiB。${desktop}`)
+    if (!Number.isSafeInteger(size) || size < 0 || typeof base64 !== 'string' || base64.length !== Math.ceil(size / 3) * 4) {
+      throw new Error('电脑返回的文件不完整，请重试。')
+    }
+    const { saved } = await window.__dshExtension.saveFile({ name: name || file.name || '原件', base64, mimeType: 'application/octet-stream' })
+    if (current()) libraryStatus(saved ? '原件已保存。' : '')
+  }, save)
+  const control = button(['保存原件', size].filter(Boolean).join(' · '), save)
+  control.setAttribute('aria-label', `保存原件 ${file.name || '文件'}`)
+  return control
+}
+
+function libraryRoomLabel(room) {
+  return [room?.name, room?.code && `房间码 ${room.code}`].filter(Boolean).join(' · ')
+}
+
+function renderLibraryDetail(session, selection, response) {
+  const content = byId('library-content')
+  if (selection.path === 'history') {
+    const share = response.share
+    if (!share) throw new Error('电脑返回的历史分享无法读取。')
+    const shared = share.snapshot
+    content.append(element('h3', shared?.title || '历史分享'))
+    content.append(element('p', [libraryRoomLabel(share.room), libraryDate(share.at)].filter(Boolean).join(' · '), 'entry-meta'))
+    if (shared) content.append(libraryShareContent(shared, {
+      textField: (label, text) => libraryCopyField(session, label, text),
+      linkField: (url) => libraryCopyField(session, '链接', url, true),
+      fileControl: (file) => libraryOriginalControl(session, file, selection),
+    }))
+    else content.append(element('p', '这条历史分享没有保存当时的内容。'))
+    return
+  }
+  const { item, version } = response
+  if (item?.id !== selection.id || !version || version.id !== selection.versionId) {
+    throw new Error('电脑未返回所选资料版本，请重试。')
+  }
+  content.append(element('h3', version.title || item.title || '未命名资料'))
+  const workspace = session.workspaces.get(item.workspace) || (item.workspace === 'local' ? '本机资料' : item.workspace)
+  const meta = [libraryKinds.get(item.kind), `版本 ${version.number}`, libraryDate(version.at), workspace]
+  content.append(element('p', meta.filter(Boolean).join(' · '), 'entry-meta'))
+  if (item.versions?.length > 1) {
+    const label = element('label', '切换版本')
+    const select = element('select')
+    select.id = 'library-version'
+    for (const entry of [...item.versions].sort((a, b) => b.number - a.number)) {
+      const option = element('option', [`版本 ${entry.number}`, libraryDate(entry.at), entry.title].filter(Boolean).join(' · '))
+      option.value = entry.id
+      select.append(option)
+    }
+    select.value = version.id
+    select.addEventListener('change', () => openLibraryDetail(session, { ...selection, versionId: select.value }))
+    label.append(select)
+    content.append(label)
+  }
+  if (version.text) content.append(libraryCopyField(session, '正文', version.text))
+  if (version.url) content.append(libraryCopyField(session, '链接', version.url, true))
+  const source = version.source
+  if (source?.title || source?.excerpt) {
+    const section = element('section', undefined, 'subpanel item-detail')
+    const context = [source.title, libraryDate(source.at)].filter(Boolean).join(' · ')
+    if (context) section.append(element('p', `来源 · ${context}`, 'entry-meta'))
+    if (source.excerpt) section.append(libraryCopyField(session, '来源摘录', source.excerpt))
+    content.append(section)
+  }
+  if (version.files?.length) {
+    const files = element('ul', undefined, 'catalog library-content-list')
+    files.setAttribute('aria-label', '原件')
+    for (const file of version.files) {
+      if (!file?.id) continue
+      const row = element('li')
+      row.append(element('strong', file.name || '原件'), libraryOriginalControl(session, file, selection))
+      files.append(row)
+    }
+    content.append(files)
+  }
+}
+
+function openLibraryDetail(session, selection) {
+  if (!libraryCurrent(session) || session.operation) return
+  const { path, ...fields } = selection
+  byId('library-timeline').hidden = true
+  byId('library-detail').hidden = false
+  byId('library-content').replaceChildren()
+  byId('library-panel').scrollTop = 0
+  void runLibrary(session, '正在读取资料…', async (current) => {
+    const response = await libraryRequest(session, path, fields)
+    if (!current()) return
+    renderLibraryDetail(session, selection, response)
+    libraryStatus()
+    if (document.activeElement !== byId('library-close')) {
+      const heading = byId('library-content').querySelector('h3')
+      heading.tabIndex = -1
+      heading.focus({ preventScroll: true })
+    }
+  }, () => openLibraryDetail(session, selection))
 }
 
 function packPreviewList(rows) {
@@ -1014,21 +1623,11 @@ function renderItem(item, chosen) {
     actions.append(view)
     detail.append(fullDetail)
   }
+  if (item.kind === 'library-share' && chosen.target?.scope === 'room') detail.append(renderLibraryShare(chosen, pathFields))
   if (binary) {
-    const size = bytesText(item.size)
-    if (item.size > nativeFileLimit) {
-      row.append(element('p', `${size} · 超过手机扩展的 8 MiB 保存上限。${largeFileInstructions(chosen, '下载')}`))
-    } else if (typeof window.__dshExtension?.saveFile !== 'function') {
-      row.append(element('p', `当前 App 版本不支持保存文件。${largeFileInstructions(chosen, '下载')}`))
-    } else {
-      actions.append(button(size ? `保存文件 · ${size}` : '保存文件', () => void perform(async () => {
-        guardDestination(chosen)
-        const { name, base64 } = await request(query('download', pathFields))
-        guardDestination(chosen)
-        const { saved } = await window.__dshExtension.saveFile({ name, base64, mimeType: 'application/octet-stream' })
-        if (saved) message('文件已保存。')
-      }, false, { room: chosen.room })))
-    }
+    const save = fileSaveControl(item, chosen, pathFields)
+    if (save.tagName === 'BUTTON') actions.append(save)
+    else row.append(save)
   }
   if (canManage && item.kind === 'card') {
     actions.append(button('导入提示词库', () => void perform(async () => {
@@ -1066,28 +1665,19 @@ function renderFeed(chosen) {
   const inbox = chosen?.target?.scope === 'inbox'
   const source = chosen && (inbox ? snapshot.inbox : snapshot.room)
   const items = source?.items || []
-  const installs = inbox && hasFeature('manage') ? installRequests : []
-  const entries = [
-    ...[...items].reverse().map((item) => ({ id: `item:${item.id}`, at: item.at, item })),
-    ...[...installs].reverse().map((install) => ({ id: `install:${install.id}`, at: install.createdAt, install })),
-  ]
-  entries.sort((a, b) => Number(a.at || 0) - Number(b.at || 0))
+  const entries = [...items].sort((a, b) => Number(b.at || 0) - Number(a.at || 0))
   const key = JSON.stringify([chosen?.host, chosen?.room?.id, hasFeature('manage'), typeof window.__dshExtension?.saveFile === 'function'])
-  const signal = JSON.stringify([key, items.map(({ id }) => id), installs])
-  let empty = '电脑收件箱没有分享记录。'
-  if (!snapshot) empty = online ? '正在读取分享记录…' : '连接电脑后可查看分享记录。'
-  else if (scope === 'room') empty = chosen ? '房间里还没有分享内容。' : '此房间已关闭。'
+  const signal = JSON.stringify([key, entries.map(({ id }) => id)])
+  let empty = '还没有收件。可直接选文件或写条留言发给这台电脑。'
+  if (!snapshot) empty = connectionText === connectingText ? '正在读取分享记录…' : '连接电脑后可查看分享记录。'
+  else if (scope === 'room') empty = chosen ? '还没有房间动态。发到房间后，访客可以看到。' : '原房间已关闭或更换。'
   else if (!chosen) empty = '更新电脑上的邻座后即可查看收件箱。'
+  byId('feed-heading').textContent = scope === 'inbox' ? '收件箱记录' : '房间动态'
   byId('feed-empty').textContent = empty
   byId('feed-empty').hidden = entries.length > 0
-  byId('install-load-status').textContent = inbox && online ? installStatus : ''
   if (signal === feedSignal) return
   const list = byId('items')
-  const scroll = document.scrollingElement
-  const changedDestination = key !== feedKey
-  const followsLatest = scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48
-  const lastId = list.lastElementChild?.dataset.entryId
-  if (changedDestination) list.replaceChildren()
+  if (key !== feedKey) list.replaceChildren()
   feedKey = key
   feedSignal = signal
   const ids = new Set(entries.map(({ id }) => id))
@@ -1097,29 +1687,11 @@ function renderFeed(chosen) {
     else row.remove()
   }
   let next = list.firstElementChild
-  for (const { id, item, install } of entries) {
-    let row = rows.get(id)
-    const state = install && JSON.stringify(install)
-    if (!row || (install && row.dataset.entryState !== state)) {
-      const replacement = install ? renderInstallRequest(install) : renderItem(item, chosen)
-      replacement.dataset.entryId = id
-      if (install) replacement.dataset.entryState = state
-      if (row) {
-        const detailsOpen = row.querySelector('details')?.open
-        const details = replacement.querySelector('details')
-        if (details) details.open = Boolean(detailsOpen)
-        row.replaceWith(replacement)
-        if (next === row) next = replacement
-      }
-      row = replacement
-    }
+  for (const item of entries) {
+    const row = rows.get(item.id) || renderItem(item, chosen)
+    row.dataset.entryId = item.id
     if (row !== next) list.insertBefore(row, next)
     next = row.nextElementSibling
-  }
-  if (scroll && entries.length && (changedDestination || (followsLatest && lastId !== entries.at(-1).id))) {
-    requestAnimationFrame(() => {
-      if (feedKey === key && !document.activeElement?.matches('input, textarea, select')) scroll.scrollTop = scroll.scrollHeight
-    })
   }
 }
 
@@ -1176,9 +1748,27 @@ function renderInstallRequest(entry) {
   return row
 }
 
+function renderInstallPanel() {
+  if (!isSheet('install-panel')) return
+  const status = byId('install-status')
+  status.textContent = installStatus || (!online ? '连接电脑后可刷新安装申请。'
+    : !installsLoaded ? '正在读取安装申请…' : !installRequests.length ? '暂无安装申请。可在首页接收插件码。' : '')
+  const list = byId('install-items')
+  const signal = JSON.stringify([hostKey(), installRequests])
+  if (list.dataset.entries === signal) return
+  list.dataset.entries = signal
+  const expanded = new Set([...list.querySelectorAll('details[open]')].map((node) => node.closest('[data-install-id]')?.dataset.installId))
+  list.replaceChildren(...installRequests.map((entry) => {
+    const row = renderInstallRequest(entry)
+    const details = row.querySelector('details')
+    if (details) details.open = expanded.has(entry.id)
+    return row
+  }))
+}
+
 function renderInstallRequests() {
   renderDestinations()
-  renderFeed(destination())
+  renderInstallPanel()
   updateControls()
 }
 
@@ -1357,7 +1947,7 @@ async function pickAttachments(chosen, draft) {
   const files = await window.__dshExtension.pickFiles({ multiple: true })
   const limit = chosen.target ? nativeFileLimit : MiB
   if (!files.length) {
-    message(`没有选到可发送的文件。每个文件最多 ${limit / MiB} MiB。上传大文件的指引在附件菜单。`)
+    message(`没有选到可发送的文件。每个文件最多 ${limit / MiB} MiB。更大的文件可查看「大文件怎么发」。`)
     return false
   }
   const allowed = files.filter((file) => file.size <= limit)
@@ -1458,11 +2048,89 @@ function bindForm(id, run) {
   })
 }
 
+byId('open-library').addEventListener('click', openLibrary)
+byId('library-close').addEventListener('click', closeLibrary)
+byId('library-panel').addEventListener('cancel', (event) => {
+  event.preventDefault()
+  closeLibrary()
+})
+byId('library-panel').addEventListener('close', () => {
+  if (!byId('library-panel').open) resetLibrary()
+})
+byId('library-reconnect').addEventListener('click', async (event) => {
+  const session = librarySession
+  if (!session?.paused) return
+  const control = event.currentTarget
+  control.disabled = true
+  libraryStatus('正在重新连接…')
+  await refreshAfterChange()
+  control.disabled = false
+  if (librarySession !== session || !byId('library-panel').open) return
+  if (!online) {
+    libraryStatus(connectionText, true)
+    return
+  }
+  session.paused = false
+  control.hidden = true
+  startLibrary(session)
+})
+byId('library-retry').addEventListener('click', () => librarySession?.retry?.())
+byId('library-paste').addEventListener('click', async () => {
+  const session = librarySession
+  if (!libraryCurrent(session) || session.operation) return
+  const input = byId('library-code')
+  const previous = input.value
+  try {
+    const code = (await navigator.clipboard.readText()).trim()
+    if (!libraryCurrent(session) || session.operation || input.value !== previous || byId('library-unlock').hidden) return
+    if (!code || code.length > input.maxLength) return libraryStatus('剪贴板没有可用的访问码。', true)
+    input.value = code
+    input.focus()
+    libraryStatus()
+  } catch {
+    if (libraryCurrent(session) && !byId('library-unlock').hidden) {
+      input.focus()
+      libraryStatus('请长按访问码输入框，使用系统菜单粘贴。')
+    }
+  }
+})
+bindForm('library-unlock', () => unlockLibrary(byId('library-code').value))
+function searchLibrary() {
+  const session = librarySession
+  if (!libraryCurrent(session) || session.operation || !session.token) return
+  const filters = Object.fromEntries(new FormData(byId('library-search')))
+  session.filters = Object.fromEntries(Object.entries({ ...filters, q: filters.q.trim() }).filter(([, value]) => value))
+  loadLibraryTimeline(session)
+}
+bindForm('library-search', searchLibrary)
+byId('library-workspace').addEventListener('change', () => {
+  byId('library-collection').value = ''
+  searchLibrary()
+})
+byId('library-collection').addEventListener('change', searchLibrary)
+byId('library-more').addEventListener('click', () => loadLibraryTimeline(librarySession, true))
+byId('library-back').addEventListener('click', () => {
+  const session = librarySession
+  if (!libraryCurrent(session) || session.operation) return
+  byId('library-detail').hidden = true
+  byId('library-content').replaceChildren()
+  byId('library-timeline').hidden = false
+  byId('library-retry').hidden = true
+  session.retry = null
+  libraryStatus()
+  const target = session.returnTo
+  if (target?.action.isConnected) {
+    byId('library-panel').scrollTop = target.scroll
+    target.action.focus({ preventScroll: true })
+  }
+  session.returnTo = null
+})
+
 byId('sheet-close').addEventListener('click', closeSheet)
 byId('sheet').addEventListener('cancel', (event) => {
   if (busy) event.preventDefault()
 })
-byId('destination-switch').addEventListener('click', () => openSheet('destinations', '发送到'))
+byId('view-room-drafts').addEventListener('click', () => openSheet('room-drafts-panel', '未发送草稿'))
 byId('device-info').addEventListener('click', () => openSheet('device-panel', '所选电脑'))
 byId('refresh').addEventListener('click', () => void refresh(true))
 byId('to-inbox').addEventListener('click', () => {
@@ -1474,10 +2142,8 @@ byId('to-room').addEventListener('click', () => {
 })
 byId('move-to-inbox').addEventListener('click', moveDraftToInbox)
 byId('install-inbox').addEventListener('click', () => {
-  if (scope !== 'inbox') selectDestination('inbox')
-  const items = byId('items')
-  const firstRequest = items.querySelector('[data-install-status="pending"]') || items.querySelector('[data-install-id]')
-  requestAnimationFrame(() => firstRequest?.scrollIntoView({ block: 'center' }))
+  openSheet('install-panel', '安装申请')
+  void refreshInstallRequests()
 })
 
 byId('compose-text').addEventListener('input', () => {
@@ -1494,10 +2160,7 @@ bindForm('composer', () => {
   if (!chosen || !(draft?.text.trim() || draft?.attachment)) return
   void perform(() => sendDraft(chosen, draft), true, { room: chosen.room, draft })
 })
-byId('attachment-button').addEventListener('click', () => {
-  byId('card-option-hint').textContent = hasCardDraft(draftFor().card) ? '继续编辑提示词草稿' : '写一张提示词卡片'
-  openSheet('attachments', '添加附件')
-})
+byId('attachment-button').addEventListener('click', () => openSheet('attachments', '技能和插件'))
 byId('upload').addEventListener('click', () => {
   const chosen = destination()
   const draft = draftFor()
@@ -1506,7 +2169,7 @@ byId('upload').addEventListener('click', () => {
 byId('open-large-file-help').addEventListener('click', () => openSheet('large-file-help', '上传大文件'))
 byId('new-card').addEventListener('click', () => {
   const draft = draftFor()
-  if (!draft || !destination()) return
+  if (!canEditPrompt(draft, destination())) return
   const form = byId('card')
   for (const [name, value] of Object.entries(draft.card)) form.elements.namedItem(name).value = value
   openSheet('card-panel', '提示词')
@@ -1520,7 +2183,15 @@ byId('card').addEventListener('input', (event) => {
 bindForm('card', (form) => {
   const draft = draftFor()
   const values = Object.fromEntries(new FormData(form))
-  if (!draft || busy || !destination()) return
+  const chosen = destination()
+  if (busy || !canEditPrompt(draft, chosen)) return
+  if (!chosen) {
+    draft.card = values
+    void persistDrafts(draft.device)
+    closeSheet()
+    renderState()
+    return
+  }
   if (!values.title.trim() || !values.body.trim()) return message('请填写提示词标题和正文。', true)
   draft.card = values
   void stageAttachment(draft, cardAttachment(values))
@@ -1621,16 +2292,9 @@ byId('join-room').addEventListener('click', () => {
   openSheet('nearby-panel', '加入房间')
   if (online) void refreshNearby()
 })
-byId('open-room-panel').addEventListener('click', () => openSheet('room-panel', '开房'))
-byId('invite-room').addEventListener('click', () => {
+byId('open-room-panel').addEventListener('click', () => {
   byId('room-settings-group').open = false
-  openSheet('room-panel', '邀请访客')
-})
-byId('room-settings').addEventListener('click', () => {
-  const settings = byId('room-settings-group')
-  settings.open = true
-  openSheet('room-panel', '房间设置')
-  settings.scrollIntoView({ block: 'nearest' })
+  openSheet('room-panel', roomAvailable() ? '邀请访客' : '开房邀请')
 })
 
 const relayExposure = '启用后，持有链接的人可以从互联网进入房间并看到分享内容。确定启用？'
@@ -1652,7 +2316,7 @@ bindForm('open', (form) => {
     await request('open', options)
     form.reset()
     closeSheet()
-    message('已开房，可从发送去向进入。')
+    message('房间已开。可邀请访客，或点房间名称切换发送去向。')
   }, true)
 })
 byId('close').addEventListener('click', () => {

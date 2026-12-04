@@ -1,8 +1,8 @@
 {
   "name": "dsh-nearby",
-  "version": "0.11.0",
+  "version": "0.12.4",
   "type": "module",
-  "description": "邻座 NextSeat：同一 Wi-Fi 下的临时分享房间（文件 / 提示词卡片 / 技能包），带就近自动发现。",
+  "description": "邻座 NextSeat：用本机资料库保存会话交付与历史版本，在临时房间分享文件、提示词、插件和会话摘录。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -19,6 +19,10 @@
     "index.js",
     "archive.js",
     "remote-inbox.js",
+    "library-store.js",
+    "library-sessions.js",
+    "library-collector.js",
+    "library-api.js",
     "client.js",
     "guest.html",
     "cordis.patch.yml",
@@ -56,7 +60,7 @@
     "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.0-rc.1 <0.3.0-0"
   },
   "scripts": {
-    "check": "node --check index.js && node --check archive.js && node --check remote-inbox.js && node --check client.js && node --check extensions/nextseat/app.js",
+    "check": "node --check index.js && node --check archive.js && node --check remote-inbox.js && node --check library-store.js && node --check library-sessions.js && node --check library-collector.js && node --check library-api.js && node --check client.js && node --check extensions/nextseat/app.js",
     "test": "node --test test/*.test.mjs"
   },
   "repository": {

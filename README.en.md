@@ -26,7 +26,7 @@ NextSeat shrinks it to one step: **open a room and hand over the QR code.**
 
 - **Zero install for guests**: opens in a phone browser. No DSH, no sign-up, no friend request.
 - **Gone when you close it**: no accounts, no contact lists, no history. Close the room and the entrance disappears.
-- **Data stays local**: LAN-only by default, files land on your own machine, no central server.
+- **Direct LAN sharing**: Room files travel over the local network by default and received files stay on your computer.
 
 > Built for workshops, classrooms, conferences, on-site delivery and trade shows — anywhere the people you share with are right next to you.
 
@@ -35,13 +35,14 @@ NextSeat shrinks it to one step: **open a room and hand over the QR code.**
 | Capability | Details |
 | --- | --- |
 | One-to-many room | 4-digit room code + QR code + tokenized link; scan and join on the same Wi-Fi |
-| File transfer | Up to 2 GiB per file, automatic 32 MB chunked uploads, SHA-256 verification, streaming to disk |
+| File transfer | Desktop uploads to the room, computer inbox, or library depend on available storage. Guests can upload files up to 2 GiB each. Uploads stream to disk with SHA-256 hashing |
 | Prompt cards | Plain-JSON cards (title / tags / body / author), render-only, one-click import into your prompt library |
 | Skill packs | Package a local skill directory as a zip; recipients can install it into `~/.dsh/skills` with path-traversal and symlink checks |
 | Plugin packs | Tick installed plugins and get one `NSP1-…` code (a couple of plugins is ~136 characters); the other side pastes it, previews, and installs |
 | Local plugin sharing | Plugins installed from a folder (`link:` / `file:`) can be packed whole into the room; the other side downloads and installs them as a local plugin in one click |
 | Join by share code | Type the 4-digit room code in the panel to match a room on the same Wi-Fi, or paste the full link |
 | Room notes | Host and guests can leave a line, visible to everyone like a whiteboard |
+| Library | Browse materials, versions and conversation sources by date, then choose a version to share |
 | Nearby discovery | Other NextSeat instances on the same Wi-Fi show up under "Nearby" — one click to join, no QR needed |
 | Remote host | Optional Cloudflare quick tunnel when you are away; the room gets an https link for people on site |
 | Agent tools | `nearby_room` / `nearby_share` / `nearby_inbox` — the model can open rooms, share things and read the inbox |
@@ -73,14 +74,23 @@ Reload when prompted (or press the refresh button in the sidebar), then open the
 
 ![Demo](assets/demo.gif)
 
+### Library and conversation sources
+
+- Open **NextSeat → Library** on the computer to add notes, links, prompts or files. You can also save items from the room or computer inbox. The timeline shows saves, revisions and shares, with search and filters for workspace, conversation, date and collection.
+- **Auto-archive** is on by default for registered workspaces. New DSH deliverables are saved locally, and eligible replies appear as suggestions. Select a workspace in the library to turn it off. Workspaces where you previously turned it off keep that setting. Open an item to switch versions, read its original excerpt or return to the source conversation.
+- Click **Collect from conversation** in the conversation header or after filtering the library by conversation. Your configured DSH model reviews excerpts from recent completed replies and delivered files. NextSeat saves the selected original replies and available files locally with their sources. You can also save an individual reply or delivered file.
+- In the room, choose **Add attachment → Choose from library** to select versions. From a conversation, use **Share to NextSeat** to select messages. Review the materials, attachment names and excerpts guests will see, then confirm. After closing the room, you can still find the exact versions and attachments in the timeline's share record.
+- A desktop session authenticated as the DSH owner can manage the library and grant read-only access to paired phones. Room guests can read the copies shared to their room.
+
 ### Use NextSeat in the DSH mobile app
 
-The redesigned composer requires NextSeat **0.11.0** or later on the paired computer and a version of the [DSH mobile plugin](https://github.com/WNLUO/dsh-mobile-plugin) that supports third-party extensions. On your phone, install or update **NextSeat** in **Settings → Extensions**. Choose a computer when opening the extension if you have several paired. Reopen the extension to switch computers.
+The mobile home screen is available from NextSeat **0.12.2**. Install NextSeat and a version of the [DSH mobile plugin](https://github.com/WNLUO/dsh-mobile-plugin) that supports third-party extensions on the paired computer. On your phone, install or update **NextSeat** in **Settings → Extensions**. Choose a computer when opening the extension if you have several paired. Reopen the extension to switch computers.
 
-- **Choose where to send.** The **Computer inbox** is selected by default and is private to the computer and its paired devices. To share with guests, tap the destination and select the open room. Each destination keeps its own draft, and you can move an unsent draft to the inbox after closing a room. If you allow the app to save drafts, notes and prompts are restored when you select the original computer again. Pick files again after leaving the extension.
-- **Share and invite.** Write a note or add attachments in the composer. Open shared items to read them in full, save files, or import prompts. Select the room to open its invitation and settings, see the room code, or turn cross-network access on or off.
+- **Browse the library** (NextSeat **0.12.3** or newer). Tap **Library** on the mobile home screen. For first use, generate a one-time code under **NextSeat → Library → Mobile access** on the computer and enter it on your phone. Search that computer's timeline, view older versions, sources and room share records, and save original attachments up to 8 MiB. You can revoke access from the computer. The paired device needs DSH file read and write permission.
+- **Choose where to send.** The **Computer inbox** is selected by default. Visits to a room do not expose the inbox. To share with guests, tap the room under **Send to**. Each destination keeps its own draft, and you can move an unsent draft to the inbox after closing a room. If you allow the app to save drafts, notes and prompts are restored when you select the original computer again. Pick files again after leaving the extension.
+- **Share and invite.** Pick a file, write a note or prompt, or select a skill or plugin from the paired computer, all from the home screen. Use **Open a room** to create a guest room and then **Invite guests** to see the code, QR code, invitation link, and settings. Use **Join a room** with someone else's room code or invitation link. The newest items for the selected destination appear below the composer.
 - **Confirm installations.** Preview a received ZIP or plugin code and submit an installation request. To approve or decline it, open the **Computer inbox** in NextSeat on the computer or use **Computer plugins → NextSeat → Computer inbox** in the app with device management permission. Installation runs on the selected computer. The result appears in the extension's inbox.
-- **Transfer larger files.** The extension can pick or save files up to 8 MiB each. For larger files, open **Computer plugins → NextSeat** in the app and choose **Computer inbox** or **Room**. The computer inbox accepts files up to 2 GiB. With cross-network invitations enabled, the host can upload up to 95 MiB per file into the room from the desktop panel.
+- **Transfer larger files.** The extension can pick or save files up to 8 MiB each. For larger files, open NextSeat on the receiving computer or choose **Computer inbox** or **Room** under **Computer plugins → NextSeat** in the app with device management permission. If the connection limits upload size, upload directly on the receiving computer.
 
 ### Share plugin sets and local plugins
 
@@ -145,7 +155,7 @@ Optional config at `~/.dsh/storages/dsh_nearby/config.json`:
 
 **Proxy interferes?** A system proxy may also proxy LAN addresses. Add the local subnet to `no_proxy` or turn the proxy off temporarily.
 
-**Large file fails halfway?** LAN mode allows up to 2 GiB per file. Public tunnels have body-size limits; NextSeat chunks automatically, but keep the page in the foreground.
+**How can guests transfer large files?** On the same local network, use the room’s direct LAN link to upload a file up to 2 GiB in one request. For guests on other networks, NextSeat automatically splits uploads over 95 MiB into chunks of up to 32 MiB. The 2 GiB per-file limit still applies. Clients that support HTTP Range can resume interrupted downloads while the file is available.
 
 **Room already closed?** It is gone. For 60 seconds after closing, refreshing shows "this room is closed"; after that the port is released and the page cannot connect.
 

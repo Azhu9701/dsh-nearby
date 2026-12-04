@@ -143,6 +143,15 @@
     .item-body .pack-code { font-family: var(--mono); font-size: 11px; }
     .item-hint { margin: 0 0 6px; color: var(--soft); font-size: 12px; }
     .item-actions { display: flex; justify-content: flex-end; }
+    .share-list, .share-files { margin: 0; padding: 0; list-style: none; }
+    .share-list + .share-list, .share-list > li + li { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+    .share-list strong, .share-list small { display: block; overflow-wrap: anywhere; }
+    .share-list small { color: var(--quiet); }
+    .share-list .entry-text, .share-files { margin-top: 4px; }
+    .share-file { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .share-file > span { min-width: 0; overflow-wrap: anywhere; }
+    .share-file .btn { flex: none; }
+    .share-list .link-btn { padding-inline: 0; text-align: start; overflow-wrap: anywhere; }
 
     .compose-area { flex: none; border-top: 1px solid var(--line); background: var(--paper); }
     .compose-wrap { padding-top: 9px; padding-bottom: 15px; }
@@ -353,6 +362,10 @@
       const rawUploadLimit = 60 * mib;
       const roomFileLimit = 2 * 1024 * mib;
       const svgNamespace = 'http://www.w3.org/2000/svg';
+      const libraryKinds = new Map([
+        ['file', '文件'], ['note', '便签'], ['link', '链接'], ['card', '提示词'],
+        ['skill', '技能包'], ['plugin', '本地插件包'], ['pack', '插件组合'], ['conversation', '会话摘录'],
+      ]);
       const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
       const dayFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
       const finePointer = window.matchMedia('(pointer: fine)');
@@ -373,6 +386,7 @@
       let items = [];
       let latestRender = '';
       let maxFileBytes = roomFileLimit;
+      let directUpload = false;
       let expiresAt = 0;
       let clockOffset = 0;
       let joined = false;
@@ -492,7 +506,7 @@
 
       function sizeLabel(bytes) {
         let size = Number(bytes) || 0;
-        const units = ['B', 'KiB', 'MiB', 'GiB'];
+        const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
         let unit = 0;
         while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1; }
         const value = unit && !Number.isInteger(size) ? size.toFixed(size >= 10 ? 0 : 1) : String(size);
@@ -522,6 +536,7 @@
         clockOffset = room.serverNow ? Date.now() - room.serverNow : 0;
         const limit = Number(room.maxFileBytes);
         maxFileBytes = limit > 0 ? Math.min(limit, roomFileLimit) : roomFileLimit;
+        directUpload = room.directUpload === true;
         $('file-limit').textContent = '可多选，单个最大 ' + sizeLabel(maxFileBytes);
         timeLeft();
       }
@@ -633,6 +648,7 @@
         content.append(head);
         if (item.kind === 'note') renderNote(content, item);
         else if (item.kind === 'card' || item.kind === 'pack') content.append(renderDetails(item));
+        else if (item.kind === 'library-share') content.append(renderLibraryShare(item));
         else content.append(renderDownload(item));
         row.append(avatar, content);
         return row;
@@ -737,6 +753,126 @@
         retry.addEventListener('click', readBody);
         copy.addEventListener('click', () => { if (fullText && !closed) void copyText(fullText, title); });
         return details;
+      }
+
+      function renderLibraryShare(item) {
+        const details = make('details', 'item-details library-share-details');
+        const summary = make('summary');
+        const metadata = ['资料分享', item.preview].filter(Boolean).join(' · ');
+        summary.append(symbol('file'), attachmentCopy(item.title || '资料分享', metadata), icon('down'));
+        const body = make('div', 'item-body');
+        const status = make('p', 'item-hint');
+        status.setAttribute('role', 'status');
+        const retry = button('重试');
+        retry.hidden = true;
+        body.append(status, retry);
+        details.append(summary, body);
+        let loaded = false;
+        let reading = false;
+
+        function available() {
+          timeLeft();
+          return joined && !closed && details.isConnected && items.some(({ id }) => id === item.id);
+        }
+
+        async function readShare() {
+          if (!available() || loaded || reading) return;
+          reading = true;
+          status.textContent = '正在读取资料…';
+          try {
+            const { shared } = await request('item/' + encodeURIComponent(item.id));
+            if (!available()) return;
+            if (!shared || typeof shared !== 'object') throw new Error('资料无法读取');
+            body.append(libraryShareContent(shared, item.id));
+            loaded = true;
+            status.hidden = true;
+            if (document.activeElement === retry) summary.focus({ preventScroll: true });
+            retry.hidden = true;
+          } catch {
+            if (available()) {
+              status.textContent = '资料读取失败';
+              retry.hidden = false;
+            }
+          } finally { reading = false; }
+        }
+
+        function guardLink(event) {
+          if (event.target.closest('a') && !available()) event.preventDefault();
+        }
+
+        details.addEventListener('toggle', () => { if (details.open) void readShare(); });
+        details.addEventListener('click', guardLink);
+        details.addEventListener('auxclick', guardLink);
+        retry.addEventListener('click', readShare);
+        return details;
+      }
+
+      function libraryShareContent(shared, itemId) {
+        const content = document.createDocumentFragment();
+        const resources = make('ul', 'share-list');
+        for (const entry of Array.isArray(shared.entries) ? shared.entries : []) {
+          if (!entry) continue;
+          const row = make('li');
+          const kind = libraryKinds.get(entry.kind);
+          const version = Number.isSafeInteger(entry.version) ? '版本 ' + entry.version : '';
+          const metadata = [kind, version].filter(Boolean).join(' · ');
+          row.append(make('strong', '', entry.title || kind || '资料'));
+          if (metadata) row.append(make('small', '', metadata));
+          if (entry.text) row.append(make('p', 'entry-text', entry.text));
+          if (entry.url) {
+            const link = libraryWebLink(entry.url);
+            if (link) row.append(link);
+          }
+          if (entry.excerpt) {
+            row.append(make('small', '', ['来源摘录', entry.sourceTitle].filter(Boolean).join(' · ')), make('p', 'entry-text', entry.excerpt));
+          }
+          if (Array.isArray(entry.files) && entry.files.length) {
+            const files = make('ul', 'share-files');
+            files.setAttribute('aria-label', '附件');
+            for (const file of entry.files) {
+              if (typeof file?.id !== 'string' || !file.id) continue;
+              const name = file.name || '文件';
+              const detail = make('li', 'share-file');
+              const label = make('span', '', name);
+              label.append(make('small', '', sizeLabel(file.size)));
+              const save = make('a', 'btn small', '保存');
+              save.href = endpoint('download/' + encodeURIComponent(itemId), { fileId: file.id });
+              save.download = '';
+              save.setAttribute('aria-label', '保存 ' + name);
+              detail.append(label, save);
+              files.append(detail);
+            }
+            row.append(files);
+          }
+          resources.append(row);
+        }
+        const quotes = make('ul', 'share-list');
+        quotes.setAttribute('aria-label', '会话摘录');
+        for (const quote of Array.isArray(shared.messages) ? shared.messages : []) {
+          if (!quote?.text || (quote.role !== 'user' && quote.role !== 'assistant')) continue;
+          const role = quote.role === 'user' ? '用户' : '助手';
+          const date = quote.at ? new Date(quote.at) : null;
+          const when = date?.toJSON() ? date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+          const row = make('li');
+          row.append(make('small', '', ['会话摘录', quote.title, role, when].filter(Boolean).join(' · ')), make('p', 'entry-text', quote.text));
+          quotes.append(row);
+        }
+        if (resources.childElementCount) content.append(resources);
+        if (quotes.childElementCount) content.append(quotes);
+        if (!content.childElementCount) content.append(make('p', 'item-hint', '这条分享没有可查看的内容。'));
+        return content;
+      }
+
+      function libraryWebLink(raw) {
+        try {
+          const url = new URL(raw);
+          if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return null;
+          const link = make('a', 'link-btn', '打开链接 · ' + url.host);
+          link.href = url.href;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          return link;
+        } catch { return null; }
       }
 
       async function copyText(text, label) {
@@ -882,7 +1018,7 @@
         $('progress-file').textContent = name + ' · ' + sizeLabel(file.size);
         $('upload-progress').hidden = false;
         report(0);
-        if (file.size <= rawUploadLimit) {
+        if (directUpload || file.size <= rawUploadLimit) {
           await uploadPart('upload', file, { name }, report);
           return;
         }
