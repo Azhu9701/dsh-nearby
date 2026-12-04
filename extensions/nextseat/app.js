@@ -6,6 +6,13 @@ const MiB = 1024 * 1024
 const nativeFileLimit = 8 * MiB
 const kinds = { file: '文件', note: '留言', card: '提示词', skill: '技能包', plugin: '本地插件包', pack: '插件组合', 'library-share': '资料分享' }
 const libraryKinds = new Map([...Object.entries(kinds), ['note', '便签'], ['link', '链接'], ['conversation', '会话摘录']])
+const libraryFileFormats = [
+  ['Markdown 文档', /\.(?:md|markdown|mdown|mdx|mkd)$/i],
+  ['PDF', /\.pdf$/i],
+  ['图片', /\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$/i],
+  ['视频', /\.(?:avi|m4v|mkv|mov|mp4|mpe?g|webm|wmv)$/i],
+  ['音频', /\.(?:aac|flac|m4a|mp3|ogg|opus|wav)$/i],
+]
 const packActions = { install: '安装', enable: '启用', 'manual-update': '需手动更新', skip: '已安装' }
 const installStatuses = { pending: '待确认', running: '处理中', succeeded: '已完成', failed: '失败', rejected: '已拒绝', cancelled: '已取消' }
 const errors = {
@@ -970,14 +977,23 @@ function libraryWebLink(raw) {
   }
 }
 
-function libraryShareContent(shared, { fileControl, textField, linkField }) {
+function libraryKindLabel(kind, fileName) {
+  if (kind === 'file' && typeof fileName === 'string') {
+    const format = libraryFileFormats.find(([, extension]) => extension.test(fileName))
+    if (format) return format[0]
+  }
+  return libraryKinds.get(kind)
+}
+
+function libraryShareContent(shared, { fileControl, textField, linkField, includeConversation = true }) {
   const content = document.createDocumentFragment()
   const resources = element('ul', undefined, 'catalog')
   const showText = textField || ((_, text) => element('p', text, 'item-text'))
   for (const entry of Array.isArray(shared.entries) ? shared.entries : []) {
-    if (!entry) continue
+    if (!entry || (!includeConversation && entry.kind === 'conversation')) continue
     const row = element('li')
-    const kind = libraryKinds.get(entry.kind)
+    const files = Array.isArray(entry.files) ? entry.files : []
+    const kind = libraryKindLabel(entry.kind, files.length === 1 ? files[0]?.name : undefined)
     const version = Number.isSafeInteger(entry.version) ? `版本 ${entry.version}` : ''
     const metadata = [kind, version].filter(Boolean).join(' · ')
     row.append(element('strong', entry.title || kind || '资料'))
@@ -995,7 +1011,7 @@ function libraryShareContent(shared, { fileControl, textField, linkField }) {
       row.append(element('p', ['来源', entry.sourceTitle].filter(Boolean).join(' · '), 'entry-meta'))
       if (entry.excerpt) row.append(showText('来源摘录', entry.excerpt))
     }
-    for (const file of Array.isArray(entry.files) ? entry.files : []) {
+    for (const file of files) {
       if (typeof file?.id !== 'string' || !file.id) continue
       const fileRow = element('div', undefined, 'item-actions')
       fileRow.append(element('span', file.name || '文件'), fileControl(file))
@@ -1005,7 +1021,8 @@ function libraryShareContent(shared, { fileControl, textField, linkField }) {
   }
   const quotes = element('ul', undefined, 'pack-preview-list')
   quotes.setAttribute('aria-label', '会话摘录')
-  for (const quote of Array.isArray(shared.messages) ? shared.messages : []) {
+  const messages = includeConversation && Array.isArray(shared.messages) ? shared.messages : []
+  for (const quote of messages) {
     if (!quote?.text || (quote.role !== 'user' && quote.role !== 'assistant')) continue
     const role = quote.role === 'user' ? '用户' : '助手'
     const date = quote.at ? new Date(quote.at) : null
@@ -1017,7 +1034,9 @@ function libraryShareContent(shared, { fileControl, textField, linkField }) {
   }
   if (resources.childElementCount) content.append(resources)
   if (quotes.childElementCount) content.append(quotes)
-  if (!content.childElementCount) content.append(element('p', '这条分享没有可查看的内容。'))
+  if (!content.childElementCount) {
+    content.append(element('p', includeConversation ? '这条分享没有可查看的内容。' : '这条分享没有可查看的成果。'))
+  }
   return content
 }
 
@@ -1328,7 +1347,8 @@ function renderLibraryEvents(session, events) {
   let group = list.lastElementChild
   for (const event of events) {
     const shared = event?.type === 'shared'
-    if (!event || (shared ? !event.shareId : !event.itemId || !event.versionId)) continue
+    if (!event?.itemId || !event.versionId || (shared && !event.shareId)) continue
+    if (event.kind === 'conversation' || (event.kind === 'note' && event.source?.type === 'session')) continue
     const date = libraryDate(event.at, { dateStyle: 'long' }) || '日期未记录'
     if (group?.dataset.date !== date) {
       group = element('section')
@@ -1336,9 +1356,10 @@ function renderLibraryEvents(session, events) {
       group.append(element('h3', date, 'library-day'), element('ol', undefined, 'library-events'))
       list.append(group)
     }
-    const kind = { saved: '收藏', revised: '更新', shared: '分享' }[event.type]
-    const meta = [libraryDate(event.at, { timeStyle: 'short' }), kind, event.number && `版本 ${event.number}`,
-      shared ? event.room?.name || event.room?.code : event.source?.title].filter(Boolean).join(' · ')
+    const actionLabel = { saved: '保存', revised: '更新', shared: '分享' }[event.type]
+    const meta = [libraryDate(event.at, { timeStyle: 'short' }), libraryKindLabel(event.kind, event.fileName), actionLabel,
+      event.number && `版本 ${event.number}`, shared ? event.room?.name || event.room?.code : event.source?.title]
+      .filter(Boolean).join(' · ')
     const row = element('li')
     const action = button('', () => {
       if (!libraryCurrent(session) || session.operation) return
@@ -1347,7 +1368,7 @@ function renderLibraryEvents(session, events) {
         : { path: 'item', id: event.itemId, versionId: event.versionId })
     })
     action.className = 'choice library-event'
-    action.append(element('strong', event.title || '未命名资料'), element('small', meta))
+    action.append(element('strong', event.title || '未命名成果'), element('small', meta))
     row.append(action)
     group.lastElementChild.append(row)
   }
@@ -1365,10 +1386,12 @@ async function readLibraryPage(session, current, before = '') {
   librarySelectors('library-workspace', session.workspaces, '全部工作区', session.filters.workspace)
   librarySelectors('library-collection', collections.map((name) => [name, name]), '全部合集', session.filters.collection)
   renderLibraryEvents(session, events)
-  const empty = byId('library-empty')
-  empty.hidden = Boolean(byId('library-events').childElementCount)
-  empty.textContent = Object.values(session.filters).some(Boolean) ? '没有匹配的资料。' : '资料库还没有记录。'
   session.before = typeof nextBefore === 'string' && nextBefore !== before ? nextBefore : ''
+  const empty = byId('library-empty')
+  empty.hidden = Boolean(byId('library-events').childElementCount || session.before)
+  empty.textContent = Object.values(session.filters).some(Boolean)
+    ? '没有匹配的成果。'
+    : '资料库还没有成果。请在所选电脑上添加文件，或从房间、收件箱保存技能包和插件包。'
   byId('library-more').hidden = !session.before
   byId('library-unlock').hidden = true
   byId('library-timeline').hidden = false
@@ -1450,17 +1473,20 @@ function renderLibraryDetail(session, selection, response) {
       textField: (label, text) => libraryCopyField(session, label, text),
       linkField: (url) => libraryCopyField(session, '链接', url, true),
       fileControl: (file) => libraryOriginalControl(session, file, selection),
+      includeConversation: false,
     }))
-    else content.append(element('p', '这条历史分享没有保存当时的内容。'))
+    else content.append(element('p', '这条历史分享没有保存当时的成果。'))
     return
   }
   const { item, version } = response
   if (item?.id !== selection.id || !version || version.id !== selection.versionId) {
-    throw new Error('电脑未返回所选资料版本，请重试。')
+    throw new Error('电脑未返回所选成果版本，请重试。')
   }
-  content.append(element('h3', version.title || item.title || '未命名资料'))
+  content.append(element('h3', version.title || item.title || '未命名成果'))
   const workspace = session.workspaces.get(item.workspace) || (item.workspace === 'local' ? '本机资料' : item.workspace)
-  const meta = [libraryKinds.get(item.kind), `版本 ${version.number}`, libraryDate(version.at), workspace]
+  const files = Array.isArray(version.files) ? version.files : []
+  const kind = libraryKindLabel(item.kind, files.length === 1 ? files[0]?.name : undefined)
+  const meta = [kind, `版本 ${version.number}`, libraryDate(version.at), workspace]
   content.append(element('p', meta.filter(Boolean).join(' · '), 'entry-meta'))
   if (item.versions?.length > 1) {
     const label = element('label', '切换版本')
@@ -1486,16 +1512,16 @@ function renderLibraryDetail(session, selection, response) {
     if (source.excerpt) section.append(libraryCopyField(session, '来源摘录', source.excerpt))
     content.append(section)
   }
-  if (version.files?.length) {
-    const files = element('ul', undefined, 'catalog library-content-list')
-    files.setAttribute('aria-label', '原件')
-    for (const file of version.files) {
+  if (files.length) {
+    const originals = element('ul', undefined, 'catalog library-content-list')
+    originals.setAttribute('aria-label', '原件')
+    for (const file of files) {
       if (!file?.id) continue
       const row = element('li')
       row.append(element('strong', file.name || '原件'), libraryOriginalControl(session, file, selection))
-      files.append(row)
+      originals.append(row)
     }
-    content.append(files)
+    if (originals.childElementCount) content.append(originals)
   }
 }
 
@@ -1506,7 +1532,7 @@ function openLibraryDetail(session, selection) {
   byId('library-detail').hidden = false
   byId('library-content').replaceChildren()
   byId('library-panel').scrollTop = 0
-  void runLibrary(session, '正在读取资料…', async (current) => {
+  void runLibrary(session, '正在读取成果…', async (current) => {
     const response = await libraryRequest(session, path, fields)
     if (!current()) return
     renderLibraryDetail(session, selection, response)
@@ -1827,7 +1853,7 @@ function catalogRow(id, entry, selectedNames) {
       const draft = draftFor()
       if (!draft || busy || !destination()) return
       const kind = id === 'skills' ? 'skill' : 'plugin'
-      void stageAttachment(draft, { kind, label: name, values: { name: id === 'skills' ? entry.id : name } })
+      void stageAttachment(draft, { kind, label: name, values: { name: id === 'skills' ? entry.catalogId || entry.id : name } })
     }))
   }
   return row

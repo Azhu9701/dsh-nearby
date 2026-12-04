@@ -293,7 +293,7 @@ window.__ModuleLoader__.load({
       collect: ['一键收集', 'Collect from conversation'],
       collecting: ['正在筛选并收集…', 'Selecting and collecting…'],
       collectHelp: ['一键收集说明', 'About conversation collection'],
-      collectHint: ['一键收集会把本会话的近期成果摘录交给 DSH 配置的模型筛选。邻座将选中的原文和交付文件保存到本机。', 'Your configured DSH model reviews excerpts of recent work. NextSeat saves the selected originals and delivered files locally.'],
+      collectHint: ['一键收集会用 DSH 配置的模型筛选本会话近期的交付文件，并把选中的文件保存到本机。', 'Your configured DSH model selects recent delivered files from this conversation. NextSeat saves the selected files locally.'],
       collectEmpty: ['近期没有待收集的资料。', 'No recent material to collect.'],
       collectNoSelection: ['这次没有筛选到适合入库的资料。', 'No material was selected for the library.'],
       collectSaved: ['已收集 {count} 份资料。', 'Saved {count} to the library.'],
@@ -303,10 +303,9 @@ window.__ModuleLoader__.load({
       collectBusy: ['另一项收集正在进行，请稍后再试。', 'A collection is already running. Try again shortly.'],
       collectMissing: ['读不到这个会话。', 'This conversation is unavailable.'],
       collectError: ['收集失败，请重试。', 'Could not collect. Try again.'],
-      saveAssistant: ['保存回复到资料库', 'Save reply to library'],
-      automatic: ['自动归档', 'Auto-archive'],
-      automaticHint: ['工作区默认开启。开启时保存后续交付的文件，符合条件的回复进入待保存列表。', 'On by default for workspaces. When enabled, new deliverables are saved and eligible replies are suggested.'],
-      automaticUnavailable: ['当前无法连接会话归档服务。', 'Conversation archiving is unavailable.'],
+      automatic: ['自动归档交付文件', 'Auto-archive delivered files'],
+      automaticHint: ['工作区默认开启。开启后，后续交付的文件会自动存到本机资料库。', 'On by default for workspaces. New delivered files are automatically saved to the local library.'],
+      automaticUnavailable: ['当前无法连接交付文件归档服务。', 'Delivered file archiving is unavailable.'],
       add: ['添加资料', 'Add to library'],
       archive: ['存到资料库', 'Save to library'],
       fromLibrary: ['从资料库选', 'Choose from library'],
@@ -323,7 +322,7 @@ window.__ModuleLoader__.load({
       missingItem: ['这份资料或版本已找不到。', 'This item or version is no longer available.'],
       loadError: ['读不到资料库。', 'Could not load the library.'],
       empty: ['还没有资料', 'Your library is empty'],
-      emptyHint: ['添加资料，或把会话、房间和收件箱里的内容存进来。', 'Add something or save content from a conversation, room, or inbox.'],
+      emptyHint: ['添加文档、图片、视频、PDF、技能或插件，也可以保存会话交付的文件。', 'Add documents, images, videos, PDFs, skills, or plugins. You can also save files delivered in conversations.'],
       older: ['加载更早的记录', 'Load earlier events'],
       edit: ['编辑最新版本', 'Edit latest version'],
       saveVersion: ['保存新版本', 'Save new version'],
@@ -337,8 +336,16 @@ window.__ModuleLoader__.load({
       note: ['笔记', 'Note'],
       link: ['链接', 'Link'],
       file: ['文件', 'File'],
+      markdown: ['Markdown 文档', 'Markdown document'],
+      image: ['图片', 'Image'],
+      video: ['视频', 'Video'],
+      pdf: ['PDF', 'PDF'],
       card: ['提示词', 'Prompt card'],
       message: ['会话消息', 'Conversation message'],
+      localSkill: ['已安装的技能', 'Installed skill'],
+      localPlugin: ['本地插件', 'Local plugin'],
+      chooseCatalog: ['选择', 'Choose'],
+      changeCatalog: ['重新选择', 'Choose another'],
       source: ['来源', 'Source'],
       sourceQuote: ['原话', 'Source quote'],
       browseSession: ['打开原会话', 'Open original conversation'],
@@ -351,14 +358,20 @@ window.__ModuleLoader__.load({
       target: ['分享到房间', 'Share to room'],
       roomRequired: ['请先开放一个房间。', 'Open a room first.'],
       openRoom: ['前往房间', 'Go to room'],
+      roomRequiredToShare: ['可以先勾选消息，开房后再预览。', 'Select messages now, then open a room to preview the share.'],
+      useRoom: ['改用 {room}', 'Use {room}'],
+      useFirstRoom: ['使用 {room}', 'Use {room}'],
+      sentToRoom: ['已分享到 {room}', 'Shared to {room}'],
       preview: ['预览分享', 'Preview share'],
       makePreviewError: ['无法预览这次分享。', 'Could not preview this share.'],
       expired: ['预览已过期，请重新预览。', 'The preview expired. Preview again.'],
       shareError: ['分享失败，请重试。', 'Could not share. Try again.'],
       confirm: ['确认发到房间', 'Confirm and send'],
-      includeSource: ['附上原话', 'Include source quote'],
       shareAttachments: ['添加资料库附件', 'Add attachments from library'],
-      messages: ['已完成的消息', 'Finalized messages'],
+      messages: ['选择会话消息', 'Choose conversation messages'],
+      progressReply: ['进度回复', 'Progress reply'],
+      selectedMessages: ['已选 {count} 条消息', '{count} messages selected'],
+      selectedArtifacts: ['已选 {count} 份资料', '{count} materials selected'],
       selectAll: ['全选当前可读消息', 'Select all available messages'],
       selected: ['已选', 'Selected'],
       addToShare: ['加入分享', 'Add to share'],
@@ -366,9 +379,6 @@ window.__ModuleLoader__.load({
       sessionError: ['读不到本会话的已完成消息。', 'Could not load finalized messages for this conversation.'],
       user: ['用户', 'User'],
       assistant: ['助手', 'Assistant'],
-      suggested: ['待保存的会话内容', 'Suggested conversation content'],
-      ignore: ['忽略', 'Dismiss'],
-      ignoreError: ['忽略失败，请重试。', 'Could not dismiss. Try again.'],
       back: ['返回修改', 'Back to selection'],
       historyError: ['读不到当时分享的内容。', 'Could not load the shared snapshot.'],
       fromDate: ['起始日期', 'Start date'],
@@ -588,8 +598,8 @@ window.__ModuleLoader__.load({
         background: var(--dsw-alias-bg-base); font-size: 14px; line-height: 1.5;
         --dn-gutter: clamp(16px, 4cqi, 36px);
       }
-      .dn-root *, .dn-root *::before, .dn-root *::after { box-sizing: border-box; }
-      .dn-root [hidden] { display: none !important; }
+      .dn-root *, .dn-root *::before, .dn-root *::after, .dn-dialog, .dn-dialog * { box-sizing: border-box; }
+      :is(.dn-root, .dn-dialog) [hidden] { display: none !important; }
       .dn-shell {
         display: grid; grid-template-columns: clamp(172px, 23%, 224px) minmax(0, 1fr);
         height: 100%; padding-top: var(--dsh-frame-top-clearance, 0px);
@@ -613,7 +623,7 @@ window.__ModuleLoader__.load({
       .dn-nav-copy strong, .dn-nav-copy small {
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
-      .dn-root small, .dn-meta { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      :is(.dn-root, .dn-dialog) small, .dn-meta { font-size: 12px; color: var(--dsw-alias-label-secondary); }
       .dn-rail-action { margin-top: auto; font-size: 13px; }
       .dn-icon { flex: none; vertical-align: middle; }
       .dn-mark, .dn-avatar {
@@ -693,7 +703,7 @@ window.__ModuleLoader__.load({
       .dn-btn.danger { color: var(--dsw-alias-state-error-primary); }
       .dn-btn.icon { min-width: 36px; padding-inline: 8px; }
       .dn-btn:disabled { opacity: .52; cursor: default; }
-      .dn-root :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+      :is(.dn-root, .dn-dialog) :is(button, a, input, select, textarea, [tabindex]):focus-visible {
         outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
       }
       .dn-input, .dn-select, .dn-textarea {
@@ -740,8 +750,9 @@ window.__ModuleLoader__.load({
       }
       .dn-dialog {
         margin: auto; width: min(510px, calc(100vw - 28px)); max-height: min(680px, calc(100dvh - 32px));
-        padding: 0; overflow: auto; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-overlay);
-        border: 1px solid var(--dsw-alias-border-l2); border-radius: 15px;
+        padding: 0; overflow: auto; overscroll-behavior: contain;
+        color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-overlay);
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 15px; font-size: 14px; line-height: 1.5;
       }
       .dn-dialog::backdrop { background: color-mix(in srgb, var(--dsw-alias-label-primary) 22%, transparent); }
       .dn-dialog-head {
@@ -823,6 +834,15 @@ window.__ModuleLoader__.load({
       .dn-library-message { align-items: start; }
       .dn-library-message small { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
       .dn-library-message input { margin-top: 4px; }
+      .dn-share-choices {
+        max-block-size: min(48dvh, 360px); overflow: auto; overscroll-behavior: contain;
+        align-content: start; padding: 3px;
+      }
+      .dn-share-actions {
+        position: sticky; z-index: 1; inset-block-end: 0;
+        justify-content: space-between; align-items: center; padding-block: 6px;
+        background: var(--dsw-alias-bg-overlay);
+      }
       .dn-library-snapshot { display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; }
       .dn-library-snapshot h3 { margin: 0; }
       .dn-library-snapshot section { display: grid; gap: 6px; }
@@ -1020,8 +1040,9 @@ window.__ModuleLoader__.load({
       const contentId = useId()
       const confirmId = useId()
       const isLibraryShare = item.kind === 'library-share'
-      const canArchive = Object.hasOwn(INBOX_KINDS, item.kind)
-      const kind = canArchive || isLibraryShare ? item.kind : 'share'
+      const recognized = Object.hasOwn(INBOX_KINDS, item.kind)
+      const canArchive = recognized && item.kind !== 'note'
+      const kind = recognized || isLibraryShare ? item.kind : 'share'
       const type = isLibraryShare ? { icon: 'library', readable: true } : INBOX_KINDS[kind] || {}
       const kindLabel = isLibraryShare ? library(kind) : t(kind)
       const title = item.title || item.name || kindLabel
@@ -1150,7 +1171,7 @@ window.__ModuleLoader__.load({
             !expanded ? h('p', { className: 'dn-note' }, preview || t('note'), item.truncated && '…') : null,
             h('div', { className: 'dn-acts' },
               item.truncated ? more : h(Button, { variant: 'small naked', onClick: copyFull, disabled: typeof text !== 'string' }, t('copy')),
-              archiveButton, removeButton,
+              removeButton,
             ),
             extra, confirmRemoval, errorNode,
           )
@@ -1268,7 +1289,7 @@ window.__ModuleLoader__.load({
       return controls?.request
     }
 
-    function Sheet({ title, name, onDismiss, closeLabel, dismissLabels, children }) {
+    function Sheet({ title, name, onDismiss, closeLabel, dismissLabels, focusTitle, children }) {
       const ref = useRef(null)
       const titleId = useId()
       const closeRef = useRef(null)
@@ -1308,7 +1329,9 @@ window.__ModuleLoader__.load({
         ref, className: 'dn-dialog', 'data-sheet': name, 'aria-labelledby': titleId,
         onCancel: (event) => { event.preventDefault(); if (discard) keep(); else request() },
       },
-        h('div', { className: 'dn-dialog-head' }, h('h2', { id: titleId }, title),
+        h('div', { className: 'dn-dialog-head' }, h('h2', {
+          id: titleId, tabIndex: focusTitle ? -1 : undefined, 'data-initial-focus': focusTitle ? '' : undefined,
+        }, title),
           h('button', { ref: closeRef, type: 'button', className: 'dn-btn naked icon', 'aria-label': closeLabel,
             disabled: guard?.busy || Boolean(discard), onClick: () => request(),
           }, h(Icon, { name: 'close' })),
@@ -1523,38 +1546,45 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function OpenRoomForm({ host, t, onOpen, onError }) {
+    function OpenRoomForm({ host, t, onOpen, onError, sharedAction, disabled = false }) {
       const [name, setName] = useState('')
       const [hostName, setHostName] = useState(host)
       const [minutes, setMinutes] = useState(120)
       const [relay, setRelay] = useState(isRemoteClient)
-      const action = useAction()
+      const localAction = useAction()
+      const action = sharedAction || localAction
+      const nameInput = useRef(null)
+      const inline = Boolean(sharedAction)
+      useLayoutEffect(() => {
+        if (inline) nameInput.current?.focus({ preventScroll: true })
+      }, [inline])
       return h('form', {
         className: 'dn-form', onSubmit: (event) => {
           event.preventDefault()
+          if (disabled) return
           void action.run(() => onOpen({ name: name.trim(), hostName: hostName.trim(), minutes, relay }), onError)
         },
       },
         h('label', { className: 'dn-label' }, t('roomName'), h('input', {
-          className: 'dn-input', name: 'roomName', value: name, maxLength: 60, 'data-initial-focus': '',
+          ref: nameInput, className: 'dn-input', name: 'roomName', value: name, maxLength: 60, 'data-initial-focus': '', disabled: action.busy,
           onChange: (event) => setName(event.target.value),
         })),
         h('div', { className: 'dn-label-row' },
           h('label', { className: 'dn-label' }, t('hostName'), h('input', {
-            className: 'dn-input', name: 'hostName', value: hostName, maxLength: 40,
+            className: 'dn-input', name: 'hostName', value: hostName, maxLength: 40, disabled: action.busy,
             onChange: (event) => setHostName(event.target.value),
           })),
           h('label', { className: 'dn-label' }, t('duration'), h('select', {
-            className: 'dn-select', name: 'minutes', value: minutes, onChange: (event) => setMinutes(Number(event.target.value)),
+            className: 'dn-select', name: 'minutes', value: minutes, disabled: action.busy, onChange: (event) => setMinutes(Number(event.target.value)),
           }, [30, 60, 120, 240, 480].map((value) => h('option', { key: value, value }, fmtLeft(value * 60000, t, false))))),
         ),
         h('label', { className: 'dn-check' }, h('input', {
-          type: 'checkbox', checked: relay, onChange: (event) => setRelay(event.target.checked),
+          type: 'checkbox', checked: relay, disabled: action.busy, onChange: (event) => setRelay(event.target.checked),
         }), t('allowRelay')),
-        action.error ? h(Notice, { error: true }, action.error) : null,
+        !inline && action.error ? h(Notice, { error: true }, action.error) : null,
         h('div', { className: 'dn-form-actions' }, h(Button, {
-          type: 'submit', variant: 'primary', disabled: action.busy,
-        }, t(action.busy ? 'opening' : 'openAndInvite'))),
+          type: 'submit', variant: 'primary', disabled: disabled || action.busy,
+        }, t(action.busy ? 'opening' : inline ? 'openRoom' : 'openAndInvite'))),
       )
     }
 
@@ -1704,15 +1734,13 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ShareSelection({ kind, target, t, active, stage }) {
+    function CatalogSelection({ kind, t, disabled, select, selectLabel }) {
       const [query, setQuery] = useState('')
       const source = useOnce(kind === 'skill' ? '/skills' : '/local-plugins')
       const list = source.data?.[kind === 'skill' ? 'skills' : 'entries'] || []
       const match = query.trim().toLowerCase()
       const filtered = list.filter((item) => [item.id, item.name, item.title, item.description].join(' ').toLowerCase().includes(match))
       return h(React.Fragment, null,
-        h('small', null, t(target.roomId ? 'roomAudience' : 'inboxAudience')),
-        !active ? h(Notice, { error: true }, t('roomChanged')) : null,
         h('input', {
           className: 'dn-input', type: 'search', value: query, 'aria-label': t('searchItems'), placeholder: t('searchItems'),
           'data-initial-focus': '', onChange: (event) => setQuery(event.target.value),
@@ -1723,15 +1751,26 @@ window.__ModuleLoader__.load({
           : !filtered.length ? h('small', null, t(list.length ? 'noMatches' : kind === 'skill' ? 'noSkills' : 'noLocalPlugins'))
             : h('div', { className: 'dn-section-list' }, filtered.map((item) => {
               const id = kind === 'skill' ? item.id : item.name
-              return h('div', { className: 'dn-option aux', key: id },
+              const selector = item.catalogId || id
+              return h('div', { className: 'dn-option aux', key: selector },
                 h(Mark, { name: kind }),
                 h('div', { className: 'dn-copy' }, h('strong', null, item.title || item.name),
                   h('small', null, [id, item.version, fmtSize(item.bytes)].filter(Boolean).join(' · ')),
                   item.description ? h('small', { className: 'dn-snippet' }, item.description) : null,
                 ),
-                h(Button, { variant: 'small', disabled: !active, onClick: () => stage(item.title || item.name, { name: id }) }, t('stageAttachment')),
+                h(Button, { variant: 'small', disabled, onClick: () => select(item.title || item.name, selector, id) }, selectLabel),
               )
             })),
+      )
+    }
+
+    function ShareSelection({ kind, target, t, active, stage }) {
+      return h(React.Fragment, null,
+        h('small', null, t(target.roomId ? 'roomAudience' : 'inboxAudience')),
+        !active ? h(Notice, { error: true }, t('roomChanged')) : null,
+        h(CatalogSelection, { kind, t, disabled: !active,
+          select: (title, id) => stage(title, { name: id }), selectLabel: t('stageAttachment'),
+        }),
       )
     }
 
@@ -1834,6 +1873,7 @@ window.__ModuleLoader__.load({
       if (error?.status === 404) return t('missingItem')
       if (error?.status === 413) return error.code === 'too-large' ? t('tooLarge') : labels('uploadRequestTooLarge')
       if (error?.code === 'disk-full') return labels('diskFull')
+      if (error?.code === 'room-full') return labels('roomFull')
       if (error?.status === 507) return t('quota')
       if (error?.status === 410) return t('expired')
       if (['room-changed', 'no-room'].includes(error?.code)) return labels('roomChanged')
@@ -1845,6 +1885,12 @@ window.__ModuleLoader__.load({
       return [room?.name, room?.code].filter(Boolean).join(' · ')
     }
 
+    function shareTarget(room) {
+      if (!room) return null
+      const { id, name, code } = room
+      return { id, name, code }
+    }
+
     function workspaceLabel(workspace, t) {
       return workspace.id === 'local' ? t('local') : workspace.label || workspace.id
     }
@@ -1852,6 +1898,17 @@ window.__ModuleLoader__.load({
     function kindGlyph(kind) {
       if (kind === 'note' || kind === 'message') return 'message'
       return ['card', 'link', 'file', 'skill', 'plugin', 'pack'].includes(kind) ? kind : 'library'
+    }
+
+    function materialKind(item, version) {
+      if (item.kind !== 'file') return item.kind
+      const file = (version?.files || item.files)?.[0]
+      const name = file?.name || ''
+      if (/\.(?:md|markdown|mdx)$/i.test(name)) return 'markdown'
+      if (/\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$/i.test(name)) return 'image'
+      if (/\.(?:avi|m4v|mkv|mov|mp4|mpeg|mpg|ogv|webm|wmv)$/i.test(name)) return 'video'
+      if (/\.pdf$/i.test(name)) return 'pdf'
+      return 'file'
     }
 
     function versionOrder(item) {
@@ -1932,28 +1989,7 @@ window.__ModuleLoader__.load({
       return value
     }
 
-    function LibrarySuggestion({ suggestion, t, labels, updated, say }) {
-      const action = useAction()
-      function perform(ignore) {
-        void action.run(async () => {
-          await post(LIBRARY + (ignore ? '/ignore' : '/message'), ignore ? { key: suggestion.key } : {
-            sessionId: suggestion.sessionId, seq: suggestion.seq,
-          })
-          updated()
-          if (!ignore) say(t('saved'))
-        }, (error) => libraryError(error, t, labels, ignore ? 'ignoreError' : 'saveError'))
-      }
-      return h(Attachment, { glyph: 'message', title: suggestion.title || t('message') },
-        h('p', { className: 'dn-snippet' }, suggestion.excerpt || suggestion.text),
-        h('div', { className: 'dn-acts dn-attachment-controls' },
-          h(Button, { variant: 'small', disabled: action.busy, onClick: () => perform(false) }, t('save')),
-          h(Button, { variant: 'small naked', disabled: action.busy, onClick: () => perform(true) }, t('ignore')),
-        ),
-        action.error ? h(Notice, { error: true }, action.error) : null,
-      )
-    }
-
-    function LibraryTimelineResults({ path, revision, filtered, t, labels, locale, updated, say, openEvent }) {
+    function LibraryTimelineResults({ path, revision, filtered, t, labels, locale, openEvent }) {
       const feed = useLibraryFeed(path, revision)
       const days = new Map()
       for (const event of feed.events) {
@@ -1961,13 +1997,8 @@ window.__ModuleLoader__.load({
         if (!days.has(day)) days.set(day, [])
         days.get(day).push(event)
       }
-      const suggestions = feed.request.data?.suggestions || []
       return h(React.Fragment, null,
         h(LibraryFeedback, { request: feed.request, t, labels }),
-        suggestions.length ? h('section', { className: 'dn-section-list', 'aria-label': t('suggested') },
-          h('h2', { className: 'dn-library-heading' }, t('suggested')),
-          suggestions.map((suggestion) => h(LibrarySuggestion, { key: suggestion.key, suggestion, t, labels, updated, say })),
-        ) : null,
         days.size ? h('div', { className: 'dn-library-days', 'aria-label': t('timeline') },
           [...days].map(([day, events]) => h('section', { className: 'dn-library-day', key: day },
             h('h2', { className: 'dn-day' }, day),
@@ -1975,19 +2006,21 @@ window.__ModuleLoader__.load({
               const item = feed.items.get(event.itemId)
               const version = item?.versions?.find((candidate) => candidate.id === event.versionId)
               const label = t(event.type, event.type)
+              const material = item && materialKind(item, version)
               return h('li', { key: event.id }, h('button', {
                 className: 'dn-library-event', type: 'button', 'aria-haspopup': 'dialog', 'data-library-event': event.type,
                 onClick: () => openEvent(event),
               },
                 h(Mark, { name: event.shareId ? 'send' : kindGlyph(item?.kind) }),
                 h('span', { className: 'dn-copy' }, h('strong', null, event.title || item?.title || t('title')),
-                  h('small', null, [label, version && versionLabel(version, t), roomLabel(event.room)].filter(Boolean).join(' · ')),
+                  h('small', null, [label, material && t(material, labels(material, material)), version && versionLabel(version, t), roomLabel(event.room)]
+                    .filter(Boolean).join(' · ')),
                 ),
                 h(Stamp, { at: event.at, locale }),
               ))
             })),
           )),
-        ) : feed.request.data && !feed.request.error && !suggestions.length
+        ) : feed.request.data && !feed.request.error
           ? h(Empty, { glyph: 'library', title: t(filtered ? 'noMatches' : 'empty'), description: filtered ? null : t('emptyHint') }) : null,
         h(LibraryMore, { feed, t, labels }),
       )
@@ -2169,7 +2202,7 @@ window.__ModuleLoader__.load({
 
     const EMPTY_LIBRARY_FILTERS = { q: '', workspace: '', collection: '', sessionId: '', from: '', to: '' }
 
-    function LibraryTimeline({ filters, changeFilters, revision, t, labels, locale, updated, say, openEvent, add, openMobileAccess }) {
+    function LibraryTimeline({ filters, changeFilters, revision, t, labels, locale, updated, openEvent, add, openMobileAccess }) {
       const metadata = usePoll(libraryPath('/state', { limit: 1 }), 10000)
       const auto = useAction()
       const toggledWorkspace = useRef(null)
@@ -2201,7 +2234,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'dn-acts' },
             h(Button, { 'aria-haspopup': 'dialog', 'data-action': 'library-mobile-access', onClick: openMobileAccess }, t('mobileAccess')),
-            h(Button, { variant: 'primary', glyph: 'plus', 'aria-haspopup': 'dialog', onClick: add }, t('add')),
+            h(Button, { variant: 'primary', glyph: 'plus', 'aria-haspopup': 'dialog', 'data-action': 'library-add', onClick: add }, t('add')),
           ),
         )),
         h('div', { className: 'dn-library-scroll', 'aria-label': t('timeline') }, h('div', { className: 'dn-inner dn-library-inner' },
@@ -2241,7 +2274,7 @@ window.__ModuleLoader__.load({
             auto.error && workspace === toggledWorkspace.current ? h(Notice, { error: true }, auto.error) : null,
             sessionId ? h(LibraryCollect, { key: sessionId, sessionId, t, labels, updated, available: metadata.data?.collectionAvailable }) : null,
           ),
-          h(LibraryTimelineResults, { key: path, path, revision, filtered: active, t, labels, locale, updated, say, openEvent }),
+          h(LibraryTimelineResults, { key: path, path, revision, filtered: active, t, labels, locale, openEvent }),
         )),
       )
     }
@@ -2253,7 +2286,9 @@ window.__ModuleLoader__.load({
     function LibraryForm({ t, labels, workspace, item, version, capture, onSaved, onCancel }) {
       const metadata = useOnce(libraryPath('/state', { limit: 1 }))
       const [targetWorkspace, setTargetWorkspace] = useState(item?.workspace || workspace || 'local')
-      const [kind, setKind] = useState(item?.kind || 'note')
+      const [kind, setKind] = useState(item?.kind || 'file')
+      const [chosen, setChosen] = useState(null)
+      const chosenControl = useRef(null)
       const [title, setTitle] = useState(version?.title || '')
       const [text, setText] = useState(version?.text || '')
       const [url, setUrl] = useState(version?.url || '')
@@ -2261,21 +2296,26 @@ window.__ModuleLoader__.load({
       const [collections, setCollections] = useState((version?.collections || item?.collections || []).join(', '))
       const [file, setFile] = useState(null)
       const action = useAction()
-      const dirty = Boolean(file || targetWorkspace !== (item?.workspace || workspace || 'local') || kind !== (item?.kind || 'note') ||
+      const dirty = Boolean(file || chosen || targetWorkspace !== (item?.workspace || workspace || 'local') || kind !== (item?.kind || 'file') ||
         title !== (version?.title || '') || text !== (version?.text || '') || url !== (version?.url || '') ||
         tags !== (version?.tags || item?.tags || capture?.item.tags || []).join(', ') ||
         collections !== (version?.collections || item?.collections || []).join(', '))
       const requestDismiss = useSheetDismiss(action.busy, dirty)
       const workspaces = metadata.data?.workspaces || []
       const usableWorkspaces = workspaces.some((entry) => entry.id === 'local') ? workspaces : [{ id: 'local' }, ...workspaces]
-      const manual = ['note', 'link', 'card', 'file']
+      const catalog = !item && !capture && (kind === 'skill' || kind === 'plugin')
       const contentKind = ['note', 'link', 'card'].includes(kind)
       const fileKind = kind === 'file'
       const maxBytes = metadata.data?.maxFileBytes
       const tooLarge = file && Number.isFinite(maxBytes) && file.size > maxBytes
       const uploadHint = fileUploadHint(maxBytes, labels)
-      const valid = capture || (fileKind ? !tooLarge && (file || item && title.trim())
-        : title.trim() && (!contentKind || (kind === 'link' ? httpUrl(url.trim()) : text.trim())))
+      let valid = title.trim() && (!contentKind || (kind === 'link' ? httpUrl(url.trim()) : text.trim()))
+      if (capture) valid = true
+      else if (catalog) valid = Boolean(chosen)
+      else if (fileKind) valid = !tooLarge && (file || item && title.trim())
+      useLayoutEffect(() => {
+        if (chosen) chosenControl.current?.focus({ preventScroll: true })
+      }, [chosen])
       const captureTitle = capture?.item.title || capture?.item.name || t(capture?.item.kind, t('title'))
       async function save() {
         const classification = { tags: listInput(tags), collections: listInput(collections) }
@@ -2283,6 +2323,7 @@ window.__ModuleLoader__.load({
           const { bucket, item, roomId } = capture
           return post(LIBRARY + '/save', { ...classification, workspace: targetWorkspace, bucket, id: item.id, roomId })
         }
+        if (catalog) return post(LIBRARY + '/save', { ...classification, workspace: targetWorkspace, catalog: kind, name: chosen.selector })
         const fields = { ...classification, title: title.trim() }
         if (item) fields.itemId = item.id
         else fields.workspace = targetWorkspace
@@ -2305,7 +2346,7 @@ window.__ModuleLoader__.load({
       return h('form', { className: 'dn-form', onSubmit: (event) => {
         event.preventDefault()
         if (!valid) return
-        void action.run(async () => { await save(); onSaved() }, (error) => libraryError(error, t, labels, 'saveError'))
+        void action.run(async () => onSaved(await save()), (error) => libraryError(error, t, labels, 'saveError'))
       } },
         capture ? h(Attachment, { glyph: kindGlyph(capture.item.kind), title: captureTitle,
           meta: t(capture.item.kind, labels(capture.item.kind, t('title'))) }) : null,
@@ -2314,10 +2355,29 @@ window.__ModuleLoader__.load({
           !usableWorkspaces.some((entry) => entry.id === targetWorkspace) ? h('option', { value: targetWorkspace }, targetWorkspace) : null,
           usableWorkspaces.map((entry) => h('option', { key: entry.id, value: entry.id }, workspaceLabel(entry, t))),
         ) : null,
-        !item && !capture ? h(LibrarySelect, { label: t('kind'), value: kind, onChange: setKind, disabled: action.busy },
-          manual.map((entry) => h('option', { key: entry, value: entry }, t(entry))),
+        !item && !capture ? h(LibrarySelect, { label: t('kind'), value: kind, disabled: action.busy, name: 'kind', onChange: (value) => {
+          setKind(value)
+          setFile(null)
+          setChosen(null)
+          action.clearError()
+        } },
+          h('option', { value: 'file' }, t('file')),
+          h('option', { value: 'skill' }, t('localSkill')),
+          h('option', { value: 'plugin' }, t('localPlugin')),
+          ...['note', 'link', 'card'].map((entry) => h('option', { key: entry, value: entry }, t(entry))),
         ) : null,
-        !capture ? h('label', { className: 'dn-label' }, t('itemTitle'), h('input', {
+        catalog ? chosen
+          ? h(Attachment, { glyph: kind, title: chosen.title, meta: chosen.id },
+              h(Button, { ref: chosenControl, variant: 'small', disabled: action.busy, onClick: () => {
+                setChosen(null)
+                action.clearError()
+              } }, t('changeCatalog')),
+            )
+          : h(CatalogSelection, { key: kind, kind, t: labels, disabled: action.busy,
+              select: (title, selector, id) => setChosen({ title, selector, id }), selectLabel: t('chooseCatalog'),
+            })
+          : null,
+        !capture && !catalog ? h('label', { className: 'dn-label' }, t('itemTitle'), h('input', {
           className: 'dn-input', maxLength: 200, value: title, required: !fileKind, disabled: action.busy, 'data-initial-focus': '',
           placeholder: fileKind && file ? t('titleDefault') : undefined, onChange: (event) => setTitle(event.target.value),
         })) : null,
@@ -2380,7 +2440,7 @@ window.__ModuleLoader__.load({
           const url = httpUrl(entry.url)
           const number = entry.number ?? (typeof entry.version === 'number' ? entry.version : entry.version?.number)
           return h(Attachment, { key: index, glyph: kindGlyph(entry.kind), title: entry.title,
-            meta: [t(entry.kind, labels(entry.kind, entry.kind)), number != null && versionLabel({ number }, t)].filter(Boolean).join(' · '),
+            meta: [t(materialKind(entry), labels(entry.kind, entry.kind)), number != null && versionLabel({ number }, t)].filter(Boolean).join(' · '),
           },
           url ? h('a', { className: 'dn-library-link', href: url, target: '_blank', rel: 'noopener noreferrer' }, url) : null,
           entry.text ? h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, entry.text) : null,
@@ -2564,7 +2624,7 @@ window.__ModuleLoader__.load({
             const cannotAdd = !checked && (selected.size >= MAX_LIBRARY_SHARE_MESSAGES || selectionSize + message.bytes > MAX_LIBRARY_SHARE_MESSAGE_BYTES)
             return h('label', { key: message.seq, className: 'dn-option dn-library-message' },
               h('input', {
-                type: 'checkbox', checked, disabled: disabled || tooLong || cannotAdd,
+                type: 'checkbox', checked, 'data-message-seq': message.seq, disabled: disabled || tooLong || cannotAdd,
                 onChange: (event) => {
                   const next = new Map(selected)
                   if (event.target.checked) next.set(message.seq, message.bytes)
@@ -2573,7 +2633,7 @@ window.__ModuleLoader__.load({
                 },
               }),
               h('span', { className: 'dn-copy' }, h('span', { className: 'dn-entry-meta' },
-                h('strong', null, t(message.role, message.role)), h(Stamp, { at: message.at, locale }),
+                h('strong', null, message.progress ? t('progressReply') : t(message.role, message.role)), h(Stamp, { at: message.at, locale }),
               ), h('small', null, message.excerpt),
               tooLong ? h('small', null, t('messageTooLong')) : cannotAdd ? h('small', null, t('selectAllUnavailable')) : null),
             )
@@ -2582,26 +2642,45 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function LibraryShare({ target, currentRoom, sessionId, initial, t, labels, locale, onRoom, onShared }) {
+    function LibraryShare({ target: panelTarget, currentRoom: panelRoom, sessionId, initial, t, labels, locale, onRoom, onShared }) {
+      const roomStatus = usePoll('/state', 2000, Boolean(sessionId))
+      const currentRoom = sessionId ? roomStatus.data?.room : panelRoom
+      const [pinnedRoom, setPinnedRoom] = useState(undefined)
+      const target = sessionId ? pinnedRoom : panelTarget
+      const [openingRoom, setOpeningRoom] = useState(false)
       const [picked, setPicked] = useState(() => new Map(initial ? [[initial.item.id, initial]] : []))
       const [messages, setMessages] = useState(() => new Map())
       const [preview, setPreview] = useState(null)
       const [expired, setExpired] = useState(false)
       const [libraryOpen, setLibraryOpen] = useState(!sessionId)
+      const selection = useRef(null)
+      const restoreSelectionFocus = useRef(false)
       const previewHeading = useRef(null)
       const action = useAction()
-      const active = Boolean(target && currentRoom?.id === target.id)
+      const active = Boolean(target && currentRoom?.id === target.id && !roomStatus.error)
+      const editingDisabled = action.busy || (!sessionId && !active)
       const overLimit = picked.size > MAX_LIBRARY_SHARE_ITEMS || messages.size > MAX_LIBRARY_SHARE_MESSAGES
       const requestDismiss = useSheetDismiss(action.busy, Boolean(picked.size || messages.size || preview))
       const goToRoom = () => requestDismiss ? requestDismiss(onRoom) : onRoom()
-      useLayoutEffect(() => { if (preview) previewHeading.current?.focus() }, [preview])
+      useLayoutEffect(() => {
+        if (sessionId && roomStatus.data) setPinnedRoom((pinned) => pinned === undefined ? shareTarget(currentRoom) : pinned)
+      }, [sessionId, roomStatus.data, currentRoom])
+      useLayoutEffect(() => {
+        if (preview) previewHeading.current?.focus()
+        else if (restoreSelectionFocus.current) {
+          const previewButton = selection.current?.querySelector('button[data-action="preview-share"]:not(:disabled)')
+          const focusTarget = previewButton || selection.current
+          focusTarget?.focus()
+          restoreSelectionFocus.current = false
+        }
+      }, [preview, target?.id])
       useEffect(() => {
         if (!preview) return
         const timer = setTimeout(() => setExpired(true), Math.max(0, new Date(preview.expiresAt).getTime() - Date.now()))
         return () => clearTimeout(timer)
       }, [preview])
       function choose(item, version) {
-        setPicked((entries) => new Map(entries).set(item.id, { item, version, includeSource: false }))
+        setPicked((entries) => new Map(entries).set(item.id, { item, version }))
       }
       function unpick(id) {
         setPicked((entries) => {
@@ -2610,13 +2689,35 @@ window.__ModuleLoader__.load({
           return next
         })
       }
-      function includeSource(id, checked) {
-        setPicked((entries) => new Map(entries).set(id, { ...entries.get(id), includeSource: checked }))
+      function editSelection() {
+        restoreSelectionFocus.current = true
+        setPreview(null)
+        setExpired(false)
+        action.clearError()
+      }
+      function bindRoom(room) {
+        editSelection()
+        setPinnedRoom(shareTarget(room))
+        setOpeningRoom(false)
+      }
+      async function openRoom(options) {
+        try {
+          const result = await post('/open', { ...options, keepExisting: true })
+          if (!result.room?.id) throw new Error('bad-response')
+          roomStatus.setData((state) => ({ ...state, room: result.room }))
+          bindRoom(result.room)
+        } finally {
+          void roomStatus.refresh()
+        }
+      }
+      function shareError(error, fallback) {
+        if (sessionId && ['room-changed', 'no-room'].includes(error.code)) void roomStatus.refresh()
+        return libraryError(error, t, labels, fallback)
       }
       async function createPreview() {
         const result = await post(LIBRARY + '/preview', {
           roomId: target.id,
-          entries: [...picked.values()].map(({ item, version, includeSource }) => ({ id: item.id, versionId: version.id, includeSource: Boolean(includeSource) })),
+          entries: [...picked.values()].map(({ item, version }) => ({ id: item.id, versionId: version.id })),
           messages: [...messages.keys()].sort((a, b) => a - b).map((seq) => ({ sessionId, seq })),
         })
         if (!result.preview?.id || result.preview.room?.id !== target.id) throw new Error('bad-response')
@@ -2626,55 +2727,85 @@ window.__ModuleLoader__.load({
       async function send() {
         const result = await post(LIBRARY + '/share', { previewId: preview.id })
         if (!result.item?.id) throw new Error('bad-response')
-        onShared()
+        onShared(preview.room, picked.size > 0)
       }
-      if (!target) return h(Notice, null, t('roomRequired'), h('div', { className: 'dn-acts' },
-        h(Button, { onClick: goToRoom }, t('openRoom')),
-      ))
+      function roomOptions() {
+        if (!sessionId) return active ? null : h(Notice, { error: Boolean(target) }, target ? labels('roomChanged') : t('roomRequired'),
+          h('div', { className: 'dn-acts' }, h(Button, { variant: 'small', disabled: action.busy, onClick: goToRoom }, t('openRoom'))),
+        )
+        if (active) return null
+        const unavailable = Boolean(roomStatus.error || !roomStatus.data)
+        return h(React.Fragment, null,
+          unavailable ? h(LibraryFeedback, { request: roomStatus, t: labels, labels, fallback: 'stateError' }) : h(React.Fragment, null,
+            target ? h(Notice, { error: true }, labels('roomChanged')) : null,
+            currentRoom ? h('div', { className: 'dn-acts' }, h(Button, {
+              disabled: action.busy, 'data-action': 'bind-share-room', onClick: () => bindRoom(currentRoom),
+            }, t(target ? 'useRoom' : 'useFirstRoom').replace('{room}', roomLabel(currentRoom))))
+              : h(React.Fragment, null,
+                  h('small', null, t('roomRequiredToShare')),
+                  !openingRoom ? h('div', { className: 'dn-acts' }, h(Button, {
+                    glyph: 'plus', disabled: action.busy, 'data-action': 'open-share-room', onClick: () => { action.clearError(); setOpeningRoom(true) },
+                  }, labels('openRoom'))) : null,
+                ),
+          ),
+          openingRoom ? h('div', { hidden: !unavailable && Boolean(currentRoom) }, h(OpenRoomForm, {
+            host: roomStatus.data?.defaultHostName || '', t: labels, sharedAction: action, onOpen: openRoom,
+            disabled: unavailable || Boolean(currentRoom),
+            onError: (error) => operationError(error, labels, labels, labels('openError')),
+          })) : null,
+        )
+      }
+      if (!sessionId && !target) return roomOptions()
       return h(React.Fragment, null,
-        h('div', { className: 'dn-status', role: 'group', 'aria-label': t('target') },
+        target ? h('div', { className: 'dn-status', role: 'group', 'aria-label': t('target') },
           h('strong', null, roomLabel(target)), ' · ', t('audience'),
-        ),
-        !active ? h(Notice, { error: true }, labels('roomChanged'), h('div', { className: 'dn-acts' },
-          h(Button, { variant: 'small', disabled: action.busy, onClick: goToRoom }, t('openRoom')),
-        )) : null,
-        h('div', { className: 'dn-section-list', hidden: Boolean(preview) },
-          sessionId ? h(LibraryMessages, { sessionId, selected: messages, setSelected: setMessages, disabled: !active || action.busy, t, labels, locale }) : null,
-          picked.size ? h('ul', { className: 'dn-library-list', 'aria-label': t('selected') }, [...picked.values()].map(({ item, version, includeSource: included }) =>
-            h('li', { className: 'dn-option dn-library-picker-item', key: item.id },
-              h('strong', null, version.title),
-              h('div', { className: 'dn-acts' },
-                h('small', null, versionLabel(version, t)),
-                version.source?.excerpt ? h('label', { className: 'dn-check' }, h('input', {
-                  type: 'checkbox', checked: Boolean(included), disabled: !active || action.busy,
-                  onChange: (event) => includeSource(item.id, event.target.checked),
-                }), t('includeSource')) : null,
-                h(Button, { variant: 'small naked', glyph: 'close', label: t('removeSelection') + ' · ' + version.title,
-                  disabled: action.busy, onClick: () => unpick(item.id) }),
-              ),
-            ),
-          )) : null,
+        ) : null,
+        roomOptions(),
+        h('div', { className: 'dn-section-list', hidden: Boolean(preview), ref: selection, tabIndex: -1, role: 'group', 'aria-label': t('selected') },
           sessionId ? h('div', { className: 'dn-acts' }, h(Button, {
             variant: 'small', glyph: 'library', 'aria-expanded': libraryOpen, onClick: () => setLibraryOpen(!libraryOpen),
           }, t('shareAttachments'))) : null,
-          libraryOpen ? h(LibraryPick, { picked, t, labels, disabled: !active || action.busy, onSelect: choose }) : null,
+          h('div', { className: 'dn-section-list dn-share-choices' },
+            picked.size ? h('ul', { className: 'dn-library-list', 'aria-label': t('selected') }, [...picked.values()].map(({ item, version }) =>
+              h('li', { className: 'dn-option dn-library-picker-item', key: item.id },
+                h('strong', null, version.title),
+                h('div', { className: 'dn-acts' },
+                  h('small', null, versionLabel(version, t)),
+                  h(Button, { variant: 'small naked', glyph: 'close', label: t('removeSelection') + ' · ' + version.title,
+                    disabled: action.busy, onClick: () => unpick(item.id) }),
+                ),
+              ),
+            )) : null,
+            libraryOpen ? h(LibraryPick, { picked, t, labels, disabled: editingDisabled, onSelect: choose }) : null,
+            sessionId ? h(LibraryMessages, { sessionId, selected: messages, setSelected: setMessages, disabled: editingDisabled, t, labels, locale }) : null,
+          ),
           overLimit ? h(Notice, { error: true }, t('selectionLimit')) : null,
-          h('div', { className: 'dn-form-actions' }, h(Button, {
-            variant: 'primary', disabled: !active || action.busy || overLimit || !(picked.size || messages.size),
-            onClick: () => void action.run(createPreview, (error) => error.code === 'selection-too-large'
-              ? t('shareTooLarge') : libraryError(error, t, labels, 'makePreviewError')),
-          }, action.busy && !preview ? labels('loading') : t('preview'))),
+          h('div', { className: 'dn-form-actions dn-share-actions' },
+            h('small', { role: 'status' }, [
+              sessionId ? t('selectedMessages').replace('{count}', messages.size) : '',
+              picked.size || !sessionId ? t('selectedArtifacts').replace('{count}', picked.size) : '',
+            ].filter(Boolean).join(' · ')),
+            h(Button, {
+              variant: 'primary', 'data-action': 'preview-share', disabled: !active || action.busy || overLimit || !(picked.size || messages.size),
+              onClick: () => void action.run(createPreview, (error) => error.code === 'selection-too-large'
+                ? t('shareTooLarge') : shareError(error, 'makePreviewError')),
+            }, action.busy && active ? labels('loading') : t('preview')),
+          ),
         ),
         preview ? h(React.Fragment, null,
           h('h3', { tabIndex: -1, ref: previewHeading }, preview.title),
-          h(LibrarySnapshot, { snapshot: preview, t, labels, locale, attachmentHint: true }),
+          h('div', { className: 'dn-share-choices', role: 'region', 'aria-label': t('preview'), tabIndex: 0 },
+            h(LibrarySnapshot, { snapshot: preview, t, labels, locale, attachmentHint: true }),
+          ),
           expired ? h(Notice, { error: true }, t('expired')) : null,
-          h('div', { className: 'dn-form-actions' },
-            h(Button, { disabled: action.busy, onClick: () => { setPreview(null); action.clearError() } }, t('back')),
-            h(Button, { variant: 'primary', glyph: 'send', disabled: !active || expired || action.busy, onClick: () => void action.run(send, (error) => {
-              if (error.code === 'preview-expired') { setExpired(true); return '' }
-              return libraryError(error, t, labels, 'shareError')
-            }) }, action.busy ? labels('loading') : t('confirm')),
+          h('div', { className: 'dn-form-actions dn-share-actions' },
+            h(Button, { disabled: action.busy, onClick: editSelection }, t('back')),
+            h(Button, { variant: 'primary', glyph: 'send', 'data-action': 'send-share', disabled: !active || expired || action.busy,
+              onClick: () => void action.run(send, (error) => {
+                if (error.code === 'preview-expired') { setExpired(true); return '' }
+                return shareError(error, 'shareError')
+              }),
+            }, action.busy ? labels('loading') : t('confirm')),
           ),
         ) : null,
         action.error ? h(Notice, { error: true }, action.error) : null,
@@ -2722,16 +2853,11 @@ window.__ModuleLoader__.load({
 
       useEffect(() => () => clearTimeout(timer.current), [])
       useEffect(() => {
-        if (!intent || (intent.type === 'share' && !state.data && !state.error)) return
-        if (!libraryBridge.take(intent)) return
-        if (intent.type === 'share') {
-          startLibraryShare({ sessionId: intent.sessionId, pinnedRoom: room })
-        } else {
-          dismiss()
-          setLibraryFilters({ ...EMPTY_LIBRARY_FILTERS, sessionId: intent.sessionId })
-          chooseDestination('library')
-        }
-      }, [intent, state.data, state.error])
+        if (!intent || !libraryBridge.take(intent)) return
+        dismiss()
+        setLibraryFilters({ ...EMPTY_LIBRARY_FILTERS, sessionId: intent.sessionId })
+        chooseDestination('library')
+      }, [intent])
 
       function say(msg, error = false) {
         setToast({ msg, error })
@@ -2766,13 +2892,15 @@ window.__ModuleLoader__.load({
         setSheet({ type: 'library-item', id, versionId })
       }
 
-      function startLibraryShare({ pinnedRoom, sessionId, initial, target }) {
-        const pinned = pinnedRoom && { id: pinnedRoom.id, name: pinnedRoom.name, code: pinnedRoom.code }
-        setSheet({ type: 'library-share', room: pinned, target, sessionId, initial })
+      function startLibraryShare({ pinnedRoom, initial, target }) {
+        setSheet({ type: 'library-share', room: shareTarget(pinnedRoom), target, initial })
       }
 
-      function savedToLibrary() {
-        dismiss()
+      function savedToLibrary({ item, version }) {
+        setSheet((current) => {
+          if (current !== sheet) return current
+          return { type: 'library-item', id: item.id, versionId: version.id }
+        })
         libraryBridge.updated()
         say(library('saved'))
       }
@@ -3064,10 +3192,10 @@ window.__ModuleLoader__.load({
             body = h(LibraryHistory, { key: sheet.id, id: sheet.id, t: library, labels, locale, openVersion: openLibraryVersion })
             break
           case 'library-share':
-            title = library(sheet.sessionId || sheet.initial ? 'shareSession' : 'fromLibrary')
+            title = library(sheet.initial ? 'shareSession' : 'fromLibrary')
             body = h(LibraryShare, {
-              key: sheet.sessionId || sheet.initial?.version.id || sheet.room?.id || 'none', target: sheet.room, currentRoom: room,
-              sessionId: sheet.sessionId, initial: sheet.initial, t: library, labels, locale,
+              key: sheet.initial?.version.id || sheet.room?.id || 'none', target: sheet.room, currentRoom: room,
+              initial: sheet.initial, t: library, labels, locale,
               onRoom: () => { dismiss(); chooseDestination('room'); void state.refresh() },
               onShared: () => {
                 dismiss()
@@ -3134,7 +3262,7 @@ window.__ModuleLoader__.load({
           ),
           isLibrary ? h('main', { className: 'dn-main', 'data-destination-view': destination }, h(LibraryTimeline, {
             filters: libraryFilters, changeFilters: setLibraryFilters, revision, t: library, labels, locale,
-            updated: libraryBridge.updated, say, add: () => openSheet('library-add'),
+            updated: libraryBridge.updated, add: () => openSheet('library-add'),
             openMobileAccess: () => openSheet('library-mobile-access'),
             openEvent: (event) => event.shareId ? setSheet({ type: 'library-history', id: event.shareId })
               : openLibraryVersion(event.itemId, event.versionId),
@@ -3214,6 +3342,9 @@ window.__ModuleLoader__.load({
       .dn-native-action:disabled { cursor: default; opacity: .7; }
       .dn-native-status { color: var(--dsw-alias-label-secondary); font-size: 12px; }
       .dn-native-status[role="alert"] { color: var(--dsw-alias-state-error-primary); }
+      .dn-native-announcement {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+      }
       .dn-native-collect-help { min-width: 24px; padding-inline: 3px; }
       .dn-native-collect-popover {
         position: fixed; inset: 58px 12px auto auto; margin: 0; max-width: min(360px, calc(100vw - 24px));
@@ -3225,18 +3356,52 @@ window.__ModuleLoader__.load({
       @media (max-width: 760px) { .dn-native-action-label { display: none; } }
     `
 
-    function ConversationLibraryEntry({ sessionId, type, libraryLocale, libraryBridge, go }) {
+    function ConversationLibraryEntry({ sessionId, libraryLocale, libraryBridge, go }) {
       const { t } = useLabels(libraryLocale, LIBRARY_LABELS)
       const { sourceNotice } = useSyncExternalStore(libraryBridge.subscribe, libraryBridge.getSnapshot)
       if (!sessionId) return null
-      const share = type === 'share'
-      const label = t(share ? 'shareSession' : 'thisSession')
+      const label = t('thisSession')
       return h(React.Fragment, null,
-        !share ? h('style', null, CONVERSATION_LIBRARY_CSS) : null,
+        h('style', null, CONVERSATION_LIBRARY_CSS),
         h('button', { type: 'button', className: 'dn-native-action', 'aria-label': label, title: label,
-          onClick: () => go({ type, sessionId }),
-        }, h(Icon, { name: share ? 'send' : 'library', size: 16 }), h('span', { className: 'dn-native-action-label' }, label)),
-        !share && sourceNotice === sessionId ? h('span', { className: 'dn-native-status', role: 'status', title: t('sourceUnlocated') }, t('sourceUnlocated')) : null,
+          onClick: () => go({ sessionId }),
+        }, h(Icon, { name: 'library', size: 16 }), h('span', { className: 'dn-native-action-label' }, label)),
+        sourceNotice === sessionId ? h('span', { className: 'dn-native-status', role: 'status', title: t('sourceUnlocated') }, t('sourceUnlocated')) : null,
+      )
+    }
+
+    function ConversationShareEntry({ sessionId, libraryLocale, panelLocale, inboxLocale, updated }) {
+      const { locale, t } = useLabels(libraryLocale, LIBRARY_LABELS)
+      const { t: panel } = useLabels(panelLocale, PANEL_LABELS)
+      const { t: inbox } = useLabels(inboxLocale, INBOX_LABELS)
+      const labels = (id, fallback = id) => panel(id, inbox(id, fallback))
+      const [open, setOpen] = useState(false)
+      const [sentTo, setSentTo] = useState(null)
+      const feedback = useRef(null)
+      const label = t('shareSession')
+      const sentMessage = sentTo ? t('sentToRoom').replace('{room}', roomLabel(sentTo)) : ''
+      useEffect(() => {
+        if (sentTo && feedback.current && !feedback.current.matches(':popover-open')) feedback.current.showPopover()
+      }, [sentTo])
+      return h(React.Fragment, null,
+        h('style', null, CONVERSATION_LIBRARY_CSS),
+        h('button', { type: 'button', className: 'dn-native-action', 'aria-label': label, title: label,
+          'aria-haspopup': 'dialog', 'aria-expanded': open, 'data-action': 'share-session', onClick: () => { setSentTo(null); setOpen(true) },
+        }, h(Icon, { name: 'send', size: 16 }), h('span', { className: 'dn-native-action-label' }, label)),
+        open ? h(React.Fragment, null,
+          h('style', null, CSS),
+          h(Sheet, { title: label, name: 'session-share', closeLabel: labels('dismiss'), dismissLabels: t,
+            focusTitle: true, onDismiss: () => setOpen(false),
+          },
+            h(LibraryShare, { sessionId, t, labels, locale, onShared: (room, includesArtifacts) => {
+              if (includesArtifacts) updated()
+              setSentTo(room)
+              setOpen(false)
+            } }),
+          ),
+        ) : null,
+        h('span', { className: 'dn-native-announcement', role: 'status' }, sentMessage),
+        sentTo ? h('div', { ref: feedback, popover: 'auto', className: 'dn-native-collect-popover', 'aria-hidden': true }, sentMessage) : null,
       )
     }
 
@@ -3246,12 +3411,12 @@ window.__ModuleLoader__.load({
       return h(LibraryCollect, { key: sessionId, sessionId, t, labels, updated, native: true })
     }
 
-    function ConversationArchiveButton({ capture, kind, disabled, libraryLocale, inboxLocale, updated, coordinates }) {
+    function ConversationArchiveButton({ capture, disabled, libraryLocale, inboxLocale, updated, coordinates }) {
       const { t } = useLabels(libraryLocale, LIBRARY_LABELS)
       const { t: labels } = useLabels(inboxLocale, INBOX_LABELS)
       const action = useAction()
       const [saved, setSaved] = useState(false)
-      const label = t(action.busy ? 'saving' : saved ? 'saved' : kind === 'file' ? 'saveDeliverable' : 'saveAssistant')
+      const label = t(action.busy ? 'saving' : saved ? 'saved' : 'saveDeliverable')
       return h(React.Fragment, null,
         h('button', { type: 'button', className: 'dn-native-action', title: label, 'aria-label': label,
           disabled: disabled || action.busy || saved,
@@ -3445,21 +3610,19 @@ window.__ModuleLoader__.load({
         const headerActions = 'conversation.session.header.actions'
         ctx.slots.inject(headerActions, function* () {
           yield ctx.slots.register({ name: headerActions, id: 'dsh-nearby-library', order: -8 },
-            ({ sessionId }) => h(ConversationLibraryEntry, { sessionId, type: 'library', go, libraryLocale, libraryBridge }))
-          yield ctx.slots.register({ name: headerActions, id: 'dsh-nearby-share', order: -7 },
-            ({ sessionId }) => h(ConversationLibraryEntry, { sessionId, type: 'share', go, libraryLocale, libraryBridge }))
+            ({ sessionId }) => h(ConversationLibraryEntry, { sessionId, go, libraryLocale, libraryBridge }))
           yield ctx.slots.register({ name: headerActions, id: 'dsh-nearby-collect', order: -6 },
             ({ sessionId }) => sessionId ? h(ConversationCollectEntry, { sessionId, libraryLocale, inboxLocale,
               updated: libraryBridge.updated,
             }) : null)
         })
-        const assistantActions = 'conversation.chat.assistant-actions'
-        ctx.slots.inject(assistantActions, () => ctx.slots.register({ name: assistantActions, id: 'dsh-nearby-save-reply', order: 60 },
-          ({ sessionId, messageId }) => sessionId && messageId ? h(ConversationArchiveButton, {
-            key: sessionId + ':' + messageId,
-            kind: 'message', libraryLocale, inboxLocale, updated: libraryBridge.updated,
-            capture: () => post(libraryPath('/message'), { sessionId, messageId }),
-          }) : null))
+        const headerUtilities = 'conversation.session.header.utilities'
+        ctx.slots.inject(headerUtilities, () =>
+          ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-share', order: 8 },
+            ({ sessionId }) => sessionId ? h(ConversationShareEntry, { key: sessionId, sessionId, libraryLocale, panelLocale, inboxLocale,
+              updated: libraryBridge.updated,
+            }) : null),
+        )
         const fileActions = 'deliverables.file.actions'
         ctx.slots.inject(fileActions, () => ctx.slots.register({ name: fileActions, id: 'dsh-nearby-save-file', order: 60 },
           ({ actionUrl, sessionId, available, pending }) => {
@@ -3470,7 +3633,7 @@ window.__ModuleLoader__.load({
             })
             return h(ConversationArchiveButton, {
               key: coordinates.sessionId + ':' + coordinates.seq + ':' + coordinates.fileIndex,
-              kind: 'file', coordinates, disabled: pending, libraryLocale, inboxLocale, updated: libraryBridge.updated,
+              coordinates, disabled: pending, libraryLocale, inboxLocale, updated: libraryBridge.updated,
               capture: () => post(libraryPath('/deliverable'), coordinates),
             })
           }))

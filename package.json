@@ -1,8 +1,8 @@
 {
   "name": "dsh-nearby",
-  "version": "0.12.4",
+  "version": "0.12.5",
   "type": "module",
-  "description": "邻座 NextSeat：用本机资料库保存会话交付与历史版本，在临时房间分享文件、提示词、插件和会话摘录。",
+  "description": "邻座 NextSeat：用本机资料库保存交付成果与历史版本，在临时房间分享文件、提示词、插件和选中的会话消息。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

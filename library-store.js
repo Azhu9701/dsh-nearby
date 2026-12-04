@@ -12,7 +12,6 @@ const MAX_LABELS = 24
 const MAX_TEXT_BYTES = 256 * 1024
 const MAX_SNAPSHOT_BYTES = 1024 ** 2
 const MAX_INDEX_BYTES = 48 * 1024 ** 2
-const MAX_SUGGESTIONS = 100
 const READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
 const WRITE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0)
 const writeQueues = new Map()
@@ -221,6 +220,13 @@ function matchVersion(item, versionId) {
   return versionId === undefined ? item.versions.at(-1) : item.versions.find((version) => version.id === versionId)
 }
 
+function artifactItem(item) {
+  if (!item || item.kind === 'conversation') return undefined
+  if (item.kind !== 'note') return item
+  const versions = item.versions.filter(({ source }) => source.type === 'manual')
+  return versions.length ? { ...item, title: versions.at(-1).title, versions } : undefined
+}
+
 function emptyState() {
   return { schema: 1, items: [], shares: [], workspaces: [], suggestions: [], ignoredSuggestions: [] }
 }
@@ -264,14 +270,13 @@ function sharedEvent(share, item, version, entryIndex) {
     id: `share:${share.id}:${entryIndex}`,
     at: share.at,
     type: 'shared',
-    itemId: item?.id ?? null,
-    versionId: version?.id ?? null,
-    title: share.title ?? version?.title ?? share.room.name,
-    ...(version ? { number: version.number } : {}),
-    source: version?.source ?? share.source,
+    itemId: item.id,
+    versionId: version.id,
+    title: version.title,
+    number: version.number,
+    source: version.source,
     room: share.room,
     shareId: share.id,
-    ...(share.messagesCount === undefined ? {} : { messagesCount: share.messagesCount }),
   }
 }
 
@@ -504,7 +509,6 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
       if (automatic && !autoEnabled(state, workspace)) return null
       const incomingDelivery = deliveryKey(source)
       if (input.once === true && incomingDelivery) {
-        if (key && state.ignoredSuggestions.includes(key)) return { already: true }
         for (const saved of state.items) {
           const version = saved.versions.findLast((entry) => entry.deliveries.includes(incomingDelivery))
           if (version) return { ...describe(saved, version), already: true }
@@ -572,7 +576,6 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
         }
         Object.assign(item, { title, tags: itemTags, collections: itemCollections, updatedAt: savedAt })
         item.versions.push(version)
-        state.suggestions = state.suggestions.filter((candidate) => candidate.workspace !== workspace || explicitKey(candidate.key) !== matchKey)
         for (const addition of additions) await linkBlob(addition, created)
         await persist(state)
         committed = true
@@ -585,7 +588,7 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
 
   async function get(itemId, versionId) {
     if (typeof itemId !== 'string' || !ITEM_ID.test(itemId)) return null
-    const item = (await load()).items.find((entry) => entry.id === itemId)
+    const item = artifactItem((await load()).items.find((entry) => entry.id === itemId))
     const version = item && matchVersion(item, versionId)
     return version ? describe(item, version) : null
   }
@@ -622,7 +625,7 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
     const end = until === undefined ? undefined : at(until, '结束时间')
     if (start && end && start > end) throw invalid('开始时间不能晚于结束时间')
     const state = await load()
-    const items = new Map(state.items.map((item) => [item.id, item]))
+    const items = new Map(state.items.map(artifactItem).filter(Boolean).map((item) => [item.id, item]))
     const workspaces = new Map(state.workspaces.map(({ id, automatic }) => [id, id !== 'local' && automatic !== false]))
     const collections = new Set()
     const sessions = new Map()
@@ -636,7 +639,7 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
       }
     }
 
-    for (const item of state.items) {
+    for (const item of items.values()) {
       if (!workspaces.has(item.workspace)) workspaces.set(item.workspace, item.workspace !== 'local')
       if (workspace && workspace !== item.workspace) continue
       for (const label of item.collections) collections.add(label)
@@ -650,24 +653,14 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
       }
     }
     for (const share of state.shares) {
-      if (share.workspace && !workspaces.has(share.workspace)) workspaces.set(share.workspace, share.workspace !== 'local')
-      if (!workspace || share.workspace === workspace) addSession(share.source, share.at)
-      const excerptMatches = Boolean(q && Array.isArray(share.snapshot?.messages) &&
-        share.snapshot.messages.some((message) => hasQuery(q, message?.text, message?.title)))
-      const firstRow = events.length
       for (const [entryIndex, entry] of share.entries.entries()) {
         const item = items.get(entry.id)
         const version = item && matchVersion(item, entry.versionId)
         if (!version || (workspace && item.workspace !== workspace) || (collection && !item.collections.includes(collection))) continue
-        if (sessionId && version.source.sessionId !== sessionId && share.source?.sessionId !== sessionId) continue
-        if (!excerptMatches && !hasQuery(q, share.title, share.room.name, version.title, version.text, version.url,
-          version.source.title, version.source.excerpt, ...item.tags, ...item.collections, ...version.files.map((file) => file.name))) continue
+        if (sessionId && version.source.sessionId !== sessionId) continue
+        if (!hasQuery(q, share.room.name, version.title, version.text, version.url, version.source.title,
+          version.source.excerpt, ...item.tags, ...item.collections, ...version.files.map((file) => file.name))) continue
         events.push(sharedEvent(share, item, version, entryIndex))
-      }
-      if (events.length === firstRow && (!share.entries.length || share.messagesCount > 0) && !collection &&
-          (!workspace || share.workspace === workspace) && (!sessionId || share.source?.sessionId === sessionId) &&
-          (excerptMatches || hasQuery(q, share.title, share.room.name, share.source?.title, share.source?.excerpt))) {
-        events.push(sharedEvent(share, undefined, undefined, share.entries.length))
       }
     }
     const ordered = events.filter((event) => (!start || event.at >= start) && (!end || event.at < end) &&
@@ -693,7 +686,6 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
       if (setting?.automatic === enabled) return enabled
       if (setting) setting.automatic = enabled
       else state.workspaces.push({ id, automatic: enabled })
-      if (!enabled) state.suggestions = state.suggestions.filter((candidate) => candidate.workspace !== id)
       await persist(state)
       return enabled
     })
@@ -707,14 +699,14 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
   async function collectedSources(sessionId) {
     const id = identifier(sessionId, '会话 ID')
     const prefix = JSON.stringify(['session', id]).slice(0, -1) + ','
-    const { items, ignoredSuggestions } = await load()
+    const { items } = await load()
     const sources = new Set()
     for (const item of items) {
+      if (item.kind !== 'file') continue
       for (const version of item.versions) {
         const { source } = version
-        if (source.type === 'session' && source.sessionId === id && Number.isSafeInteger(source.seq)) {
-          if (source.fileIndex !== undefined) sources.add(`${source.seq}:${source.fileIndex}`)
-          else sources.add(String(source.seq))
+        if (source.type === 'session' && source.sessionId === id && Number.isSafeInteger(source.seq) && source.fileIndex !== undefined) {
+          sources.add(`${source.seq}:${source.fileIndex}`)
         }
         // Identical bytes can have several delivery coordinates without making another version.
         for (const delivery of version.deliveries) {
@@ -724,7 +716,7 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
         }
       }
     }
-    return { saved: sources, ignored: new Set(ignoredSuggestions) }
+    return sources
   }
 
   async function recordShare(input, commit) {
@@ -772,59 +764,29 @@ export function createLibraryStore(directory, { maxFileBytes } = {}) {
 
   async function getShare(shareId) {
     if (typeof shareId !== 'string' || !shareId || Buffer.byteLength(shareId) > 512) return null
-    return (await load()).shares.find((share) => share.id === shareId) ?? null
-  }
-
-  async function ignoreSuggestion(key) {
-    key = identifier(key, '收集建议键', 4096)
-    return serialize(async () => {
-      const state = await load()
-      if (state.ignoredSuggestions.includes(key)) return
-      state.ignoredSuggestions.push(key)
-      state.suggestions = state.suggestions.filter((candidate) => candidate.key !== key)
-      await persist(state)
-    })
-  }
-
-  async function isSuggestionIgnored(key) {
-    key = identifier(key, '收集建议键', 4096)
-    return (await load()).ignoredSuggestions.includes(key)
-  }
-
-  async function recordSuggestion(input) {
-    object(input, '收集建议')
-    const candidate = {
-      key: identifier(input.key, '收集建议键', 4096),
-      workspace: identifier(input.workspace, '工作区', 4096),
-      sessionId: identifier(input.sessionId, '会话 ID'),
-      seq: integer(input.seq, '消息序号'),
-      ...(input.messageId === undefined ? {} : { messageId: identifier(input.messageId, '消息 ID') }),
-      title: string(input.title, '建议标题', 512),
-      text: string(input.text, '建议正文', MAX_TEXT_BYTES, { trim: false }),
-      at: at(input.at, '建议时间'),
+    const state = await load()
+    const share = state.shares.find(({ id }) => id === shareId)
+    if (!share) return null
+    const entries = []
+    const snapshots = []
+    for (const [index, ref] of share.entries.entries()) {
+      const item = artifactItem(state.items.find(({ id }) => id === ref.id))
+      if (!item || !matchVersion(item, ref.versionId)) continue
+      const snapshot = share.snapshot?.entries?.[index]
+      if (!snapshot) continue
+      const { kind, title, version, text, url, files } = snapshot
+      entries.push(ref)
+      snapshots.push({ kind, title, version, text, ...(url ? { url } : {}), files })
     }
-    return serialize(async () => {
-      const state = await load()
-      const { key, workspace } = candidate
-      if (!autoEnabled(state, workspace) || state.ignoredSuggestions.includes(key) ||
-          state.items.some((item) => item.key === explicitKey(key) && item.workspace === workspace)) return null
-      const existing = state.suggestions.find((suggestion) => suggestion.key === key && suggestion.workspace === workspace)
-      if (existing) return existing
-      state.suggestions.unshift(candidate)
-      state.suggestions.sort((left, right) => right.at.localeCompare(left.at))
-      state.suggestions.length = Math.min(state.suggestions.length, MAX_SUGGESTIONS)
-      await persist(state)
-      return candidate
-    })
-  }
-
-  async function listSuggestions(workspace) {
-    const id = identifier(workspace, '工作区', 4096, true)
-    return (await load()).suggestions.filter((candidate) => !id || candidate.workspace === id)
+    if (!entries.length) return null
+    const title = snapshots[0].title
+    return { id: share.id, at: share.at, room: share.room, title, entries,
+      snapshot: { title, entries: snapshots, messages: [] },
+    }
   }
 
   return {
     list, get, save, setAuto, isAuto, collectedSources, recordShare, getShare, getFile,
-    ignoreSuggestion, isSuggestionIgnored, recordSuggestion, listSuggestions, mobileAccessKey, revokeMobileAccess,
+    mobileAccessKey, revokeMobileAccess,
   }
 }

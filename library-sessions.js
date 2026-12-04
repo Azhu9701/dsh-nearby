@@ -6,7 +6,6 @@ import { basename, isAbsolute, join, normalize, relative, sep } from 'node:path'
 const LOCAL = 'local'
 const MAX_MESSAGES = 80
 const MAX_SELECTION_BYTES = 1024 * 1024
-const MAX_NOTE_BYTES = 256 * 1024
 const MAX_PREVIEW_EVENTS = 8192
 const RECENT_EVENTS = 2048
 const MAX_COLLECTION_ITEMS = 32
@@ -57,7 +56,7 @@ function messageOf(event) {
   // Append-origin events are Chat's durable transcript. Surface replacements are model-only.
   if (event?.surfaceOp !== 'append' || !coordinate(event.seq)) return undefined
   const role = event.type === 'user/message' ? 'user' : event.type === 'assistant/message' ? 'assistant' : undefined
-  if (!role) return undefined
+  if (!role || (role === 'assistant' && event.data?.interrupted === true)) return undefined
   const message = role === 'user' ? event.data : event.data?.message
   const at = eventTime(event)
   if (!at || !validId(message?.id) || message.source?.kind !== (role === 'user' ? 'user' : 'model') ||
@@ -66,19 +65,12 @@ function messageOf(event) {
     .filter((block) => block?.type === 'text' && typeof block.text === 'string')
     .map((block) => safeText(block.text)).join('\n')
   if (!text.trim()) return undefined
-  return { seq: event.seq, messageId: message.id, role, text, at }
+  const progress = role === 'assistant' && message.content.some((block) => block?.type === 'tool-call')
+  return { seq: event.seq, messageId: message.id, role, text, at, ...(progress ? { progress: true } : {}) }
 }
 
 function keyOf(kind, ...parts) {
   return `session-${kind}:${createHash('sha256').update(JSON.stringify(parts)).digest('hex')}`
-}
-
-function messageKey({ sessionId, messageId }) {
-  return keyOf('message', sessionId, messageId)
-}
-
-function messageTitle(text, fallback) {
-  return label(text.trimStart().split('\n', 1)[0].replace(/^#{1,6}\s+/, ''), fallback)
 }
 
 function atDelivery({ identity }, event) {
@@ -109,12 +101,6 @@ function presentedFiles(event) {
   if (type !== 'deliverables/presented' || !coordinate(seq) || !eventTime(event) ||
       !coordinate(data?.turn) || !validId(data.callId) || !Array.isArray(data.files)) return undefined
   return data.files
-}
-
-function artifactProposal(message) {
-  if (!message || message.text.length < 160 || Buffer.byteLength(message.text) > MAX_NOTE_BYTES) return false
-  // Product-like long forms can be suggested for review. A suggestion never saves a document.
-  return /(?:^|\n)#{1,4}\s+\S/.test(message.text) || /\n\s*\n[\s\S]*\n\s*\n/.test(message.text)
 }
 
 export function createLibrarySessions(ctx, store) {
@@ -230,28 +216,6 @@ export function createLibrarySessions(ctx, store) {
     return order.map(({ messages, seq }) => messages.get(seq))
   }
 
-  async function saveMessage({ sessionId, messageId, seq, tags, collections, once } = {}) {
-    if ((messageId === undefined && seq === undefined) || (seq !== undefined && !coordinate(seq)) ||
-        (messageId !== undefined && !validId(messageId))) throw failure('INVALID_SESSION_SELECTION', 400)
-    const message = await observe(sessionId, (events, metadata) => {
-      const event = seq === undefined
-        ? events.findLast((entry) => entry.type === 'assistant/message' && entry.surfaceOp === 'append' &&
-          entry.data?.message?.id === messageId)
-        : events[seq]?.seq === seq ? events[seq] : undefined
-      const textMessage = messageOf(event)
-      if (textMessage?.role !== 'assistant' || (messageId !== undefined && messageId !== textMessage.messageId)) {
-        throw failure('SESSION_MESSAGE_NOT_FOUND', 404)
-      }
-      return { ...metadata, ...textMessage }
-    })
-    if (Buffer.byteLength(message.text) > MAX_NOTE_BYTES) throw failure('SESSION_SELECTION_TOO_LARGE', 413)
-    const { title, text, at } = message
-    return store.save({ workspace: message.workspace, key: messageKey(message), kind: 'note',
-      title: messageTitle(text, title), text,
-      source: { type: 'session', sessionId, seq: message.seq, messageId: message.messageId, title, excerpt: clip(text, 8 * 1024), at },
-      files: [], tags, collections, once })
-  }
-
   async function localFile(sessionId, workspace, file, signal = new AbortController().signal) {
     if (!hostPath(file?.path)) throw failure('DELIVERABLE_UNSUPPORTED', 422)
     if (!hostPath(workspace?.path)) throw failure('DELIVERABLE_OUTSIDE_WORKSPACE', 403)
@@ -323,31 +287,17 @@ export function createLibrarySessions(ctx, store) {
   }
 
   async function collectCandidates(sessionId, signal) {
-    return observe(sessionId, async (events, metadata, workspace) => {
-      const { saved, ignored } = await store.collectedSources(sessionId)
+    return observe(sessionId, async (events, _metadata, workspace) => {
+      if (!workspace) return []
+      const saved = await store.collectedSources(sessionId)
       const candidates = []
-      const completed = new Set()
       const seenFiles = new Set()
       let fileChecks = 0
       const start = Math.max(0, events.length - MAX_PREVIEW_EVENTS)
-      for (let index = events.length - 1; index >= start && candidates.length < MAX_COLLECTION_ITEMS; index--) {
+      for (let index = events.length - 1; index >= start && candidates.length < MAX_COLLECTION_ITEMS &&
+          fileChecks < MAX_COLLECTION_FILE_CHECKS; index--) {
         signal?.throwIfAborted()
         const event = events[index]
-        const turn = event.data?.turn
-        if (event.type === 'turn/end' && event.data?.reason?.kind === 'completed' && coordinate(turn)) {
-          completed.add(turn)
-          continue
-        }
-        if (event.type === 'assistant/message' && event.surfaceOp === 'append') {
-          if (!completed.delete(turn) || event.data.interrupted || saved.has(String(event.seq))) continue
-          const message = messageOf(event)
-          if (!message || Buffer.byteLength(message.text) > MAX_NOTE_BYTES ||
-              ignored.has(messageKey({ sessionId, messageId: message.messageId }))) continue
-          candidates.push({ kind: 'note', seq: message.seq, messageId: message.messageId,
-            title: messageTitle(message.text, metadata.title), text: clip(message.text, MAX_COLLECTION_EXCERPT) })
-          continue
-        }
-        if (!workspace || fileChecks >= MAX_COLLECTION_FILE_CHECKS) continue
         const files = presentedFiles(event)
         if (!files) continue
         // The last presentation of a path is the only one that can still match the live file.
@@ -377,8 +327,7 @@ export function createLibrarySessions(ctx, store) {
 
   async function importCandidate(sessionId, candidate, signal) {
     signal?.throwIfAborted()
-    const { kind, seq, fileIndex, messageId, path } = candidate
-    if (kind === 'note') return saveMessage({ sessionId, seq, messageId, once: true })
+    const { seq, fileIndex, path } = candidate
     return observe(sessionId, (events, metadata, workspace) => {
       const event = events[seq]
       const files = event?.seq === seq ? presentedFiles(event) : undefined
@@ -396,13 +345,8 @@ export function createLibrarySessions(ctx, store) {
     })
   }
 
-  async function suggestions(workspace) {
-    return await store.listSuggestions?.(workspace) ?? []
-  }
-
   function start() {
     if (typeof ctx.on !== 'function') return undefined
-    const lastAssistant = new WeakMap()
     const seen = new Set()
     let tail = Promise.resolve()
     let stopped = false
@@ -432,28 +376,6 @@ export function createLibrarySessions(ctx, store) {
 
     const remove = ctx.on('session/event', (session, event) => {
       if (stopped || !validSessionId(session?.id)) return
-      if (event.type === 'turn/start') {
-        lastAssistant.delete(session)
-        return
-      }
-      if (event.type === 'assistant/message' && event.surfaceOp === 'append') {
-        lastAssistant.set(session, event)
-        return
-      }
-      if (event.type === 'turn/end') {
-        const last = lastAssistant.get(session)
-        lastAssistant.delete(session)
-        if (!store.recordSuggestion || event.data?.reason?.kind !== 'completed' ||
-            !last || last.data?.turn !== event.data.turn || last.data.interrupted) return
-        enqueue(session, event, async ({ workspace, title }) => {
-          if (!await store.isAuto(workspace.id)) return
-          const message = messageOf(last)
-          if (!artifactProposal(message)) return
-          await store.recordSuggestion({ workspace: workspace.id, key: messageKey({ sessionId: session.id, ...message }),
-            sessionId: session.id, seq: message.seq, messageId: message.messageId, title, text: message.text, at: message.at })
-        })
-        return
-      }
       const files = presentedFiles(event)
       if (!files) return
       enqueue(session, event, async ({ workspace, title }) => {
@@ -471,5 +393,5 @@ export function createLibrarySessions(ctx, store) {
     }
   }
 
-  return { start, available, workspaces, read, selectMessages, saveMessage, saveDeliverable, suggestions, collectCandidates, importCandidate }
+  return { start, available, workspaces, read, selectMessages, saveDeliverable, collectCandidates, importCandidate }
 }

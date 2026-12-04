@@ -474,11 +474,13 @@ test('shares only a confirmed library version and selected messages, preserving 
   await readLibrary('auto', { workspace, enabled: true })
   assert.equal((await workspaceState()).automatic, true)
   const store = createLibraryStore(join(directory, '.dsh', 'storages', 'dsh_nearby', 'library'))
-  const candidate = { workspace, seq: 2, at: events[2].time, title, text: selectedText }
-  await store.recordSuggestion({ ...candidate, key: 'current-session-suggestion', sessionId })
-  await store.recordSuggestion({ ...candidate, key: 'other-session-suggestion', sessionId: 'fixture-other-session' })
+  const legacy = await store.save({ workspace, kind: 'note', title, text: selectedText,
+    source: { type: 'session', sessionId, seq: 2, messageId: 'assistant-1' } })
   const scoped = await readLibrary('state?' + new URLSearchParams({ workspace, sessionId }))
-  assert.deepEqual(scoped.suggestions.map(({ sessionId: id }) => id), [sessionId])
+  assert.deepEqual(scoped.events, [])
+  assert.equal(scoped.suggestions, undefined)
+  assert.equal((await host.desktop('library/item?id=' + legacy.item.id)).status, 404)
+  assert.equal((await host.desktop('library/message', { sessionId, seq: 2 })).status, 404)
 
   async function deliver(contents, turn) {
     await writeFile(handout, contents)
@@ -505,8 +507,9 @@ test('shares only a confirmed library version and selected messages, preserving 
   const { room } = await expectJson(host.desktop('open', { name: 'Workshop room', keepExisting: true }))
   const messages = [{ sessionId, seq: 2 }]
   const entries = [{ id: first.itemId, versionId: first.versionId }]
-  const { preview } = await readLibrary('preview', { roomId: room.id, entries, messages })
+  const { preview } = await readLibrary('preview', { roomId: room.id, entries: [{ ...entries[0], includeSource: true }], messages })
   assert.equal(preview.entries[0].version, 1)
+  assert.equal(preview.entries[0].excerpt, undefined)
   assert.deepEqual(preview.messages.map(({ text }) => text), [selectedText])
   assert.equal(preview.room.id, room.id)
   assert.equal((await expectJson(host.desktop('state'))).room.items.length, 0)
@@ -543,6 +546,24 @@ test('shares only a confirmed library version and selected messages, preserving 
   const savedOnPhone = await expectJson(host.mobile('download?' + new URLSearchParams({ ...target, id: item.id, fileId })))
   assert.equal(Buffer.from(savedOnPhone.base64, 'base64').toString(), firstCopy)
 
+  const { preview: messageOnly } = await readLibrary('preview', { roomId: room.id, messages })
+  const [{ item: sent }, duplicate] = await Promise.all([
+    readLibrary('share', { previewId: messageOnly.id }), readLibrary('share', { previewId: messageOnly.id }),
+  ])
+  assert.equal(sent.id, duplicate.item.id)
+  assert.equal((await expectJson(host.desktop('state'))).room.items.length, 2)
+  const excerpt = (await expectJson(fetch(guest('item/' + sent.id)))).shared
+  assert.deepEqual(excerpt.entries, [])
+  assert.deepEqual(excerpt.messages.map(({ text }) => text), [selectedText])
+  assert.equal((await host.desktop('library/history?id=' + sent.id)).status, 404)
+  const historyBeforeClose = await readLibrary('state')
+  assert.ok(!JSON.stringify(historyBeforeClose).includes(selectedText))
+  assert.equal(historyBeforeClose.events.filter(({ type }) => type === 'shared').length, 1)
+  const persisted = JSON.parse(await readFile(join(directory, '.dsh', 'storages', 'dsh_nearby', 'library', 'index.json'), 'utf8'))
+  assert.equal(persisted.items.find(({ id }) => id === legacy.item.id).versions[0].text, selectedText)
+  assert.equal(persisted.shares.some(({ id }) => id === sent.id), false)
+  assert.equal(JSON.stringify(persisted.shares).includes(selectedText), false)
+
   const { preview: stale } = await readLibrary('preview', { roomId: room.id, entries: [{ id: first.itemId, versionId: revision.versionId }] })
   await expectJson(host.desktop('close', { roomId: room.id }))
   assert.equal((await fetch(download)).status, 410)
@@ -552,7 +573,7 @@ test('shares only a confirmed library version and selected messages, preserving 
   const reloaded = await startHost(t, directory, services)
   reloaded.authenticate('carrier')
   const { share } = await expectJson(reloaded.desktop('library/history?id=' + item.id))
-  assert.deepEqual(share.snapshot, shared)
+  assert.deepEqual(share.snapshot, { ...shared, messages: [] })
   assert.deepEqual(share.entries, entries)
   const oldVersion = await expectJson(reloaded.desktop('library/item?' + new URLSearchParams(entries[0])))
   assert.equal(oldVersion.version.source.sessionId, sessionId)
@@ -568,8 +589,11 @@ test('shares only a confirmed library version and selected messages, preserving 
   assert.ok(mobileTimeline.events.some((entry) => entry.shareId === item.id && entry.versionId === first.versionId))
   assert.ok(mobileTimeline.events.some((entry) => entry.versionId === revision.versionId))
   const mobileHistory = await phoneLibrary('history', { id: item.id })
-  assert.deepEqual(mobileHistory.share.snapshot, shared)
+  assert.deepEqual(mobileHistory.share.snapshot, { ...shared, messages: [] })
   assert.deepEqual(mobileHistory.share.room, { code: room.code, name: room.name })
+  assert.equal(mobileTimeline.events.find(({ versionId }) => versionId === first.versionId).fileName, 'handout.md')
+  assert.deepEqual((await phoneLibrary('list', { workspace, q: selectedText })).events, [])
+  assert.equal((await reloaded.mobile('library/item', { hostId, token, id: legacy.item.id })).status, 404)
   const savedHistory = await phoneLibrary('history-download', { id: item.id, fileId })
   assert.equal(Buffer.from(savedHistory.base64, 'base64').toString(), firstCopy)
   const mobileVersion = await phoneLibrary('item', entries[0])
@@ -580,6 +604,69 @@ test('shares only a confirmed library version and selected messages, preserving 
   for (const privateValue of [sessionId, workspacePath, token]) {
     assert.ok(!JSON.stringify({ mobileTimeline, mobileHistory, mobileVersion }).includes(privateValue))
   }
+})
+
+test('archives the selected installed skill and local plugin without opening a room', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const host = await startHost(t, directory)
+  host.authenticate('carrier')
+  const skillDir = join(directory, 'handout-builder')
+  const skillPath = join(skillDir, 'SKILL.md')
+  const skill = '---\nname: handout-builder\ndescription: Builds workshop handouts\n---\n# Workshop handouts\n'
+  const pluginDir = join(directory, 'local-plugin-folder')
+  const plugin = { name: 'workshop-addon', version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } } }
+  await mkdir(skillDir)
+  await mkdir(join(pluginDir, 'node_modules'), { recursive: true })
+  await Promise.all([
+    writeFile(skillPath, skill),
+    writeFile(join(pluginDir, 'package.json'), JSON.stringify(plugin)),
+    writeFile(join(pluginDir, 'cordis.patch.yml'), '[]\n'),
+    writeFile(join(pluginDir, 'node_modules', 'dependency.txt'), 'Not part of the plugin'),
+  ])
+  host.skills.push({ name: 'Handout builder', description: 'Workshop handouts', path: skillPath })
+  host.bundles.push({ name: plugin.name, version: plugin.version, installed: true, source: `link:${pluginDir}` })
+
+  const save = (catalog, name, status) => expectJson(host.desktop('library/save', { catalog, name }, status === 403 ? { cookie: 'fixture-share' } : {}), status)
+  assert.equal((await save('skill', 'handout-build', 404)).error, 'skill-not-found')
+  assert.equal((await save('plugin', 'local-plugin-folder', 404)).error, 'plugin-not-found')
+  assert.equal((await save('skill', 'handout-builder', 403)).error, 'owner-required')
+  const { skills } = await expectJson(host.desktop('skills'))
+  const firstSelector = skills.find(({ id }) => id === 'handout-builder').catalogId
+  const savedSkill = await save('skill', firstSelector)
+  assert.equal((await save('skill', 'handout-builder')).item.id, savedSkill.item.id)
+  const secondDir = join(directory, 'other-scope', 'handout-builder')
+  const secondPath = join(secondDir, 'SKILL.md')
+  const secondSkill = '---\nname: slides-builder\ndescription: Builds workshop slides\n---\n# Workshop slides\n'
+  await mkdir(secondDir, { recursive: true })
+  await writeFile(secondPath, secondSkill)
+  host.skills.push({ name: 'Slides builder', description: 'Workshop slides', path: secondPath })
+  const after = await expectJson(host.desktop('skills'))
+  const secondSelector = after.skills.find(({ name }) => name === 'Slides builder').catalogId
+  assert.notEqual(firstSelector, secondSelector)
+  assert.equal((await save('skill', 'handout-builder', 404)).error, 'skill-not-found')
+  const savedSecond = await save('skill', secondSelector)
+  assert.notEqual(savedSkill.item.id, savedSecond.item.id)
+  const savedPlugin = await save('plugin', plugin.name)
+  const { items } = await expectJson(host.desktop('library/state'))
+  assert.deepEqual(items.map(({ kind }) => kind).sort(), ['plugin', 'skill', 'skill'])
+
+  async function archive({ item, version }) {
+    const file = version.files[0]
+    const response = await host.desktop('library/file?' + new URLSearchParams({ id: item.id, versionId: version.id, fileId: file.id }))
+    assert.equal(response.status, 200)
+    const bytes = Buffer.from(await response.arrayBuffer())
+    assert.equal(bytes.length, file.size)
+    const path = join(directory, file.name)
+    await writeFile(path, bytes)
+    return path
+  }
+  assert.equal((await execFile('unzip', ['-p', await archive(savedSkill), 'SKILL.md'])).stdout, skill)
+  assert.equal((await execFile('unzip', ['-p', await archive(savedSecond), 'SKILL.md'])).stdout, secondSkill)
+  const pluginArchive = await archive(savedPlugin)
+  assert.deepEqual(JSON.parse((await execFile('unzip', ['-p', pluginArchive, 'package.json'])).stdout), plugin)
+  assert.doesNotMatch((await execFile('unzip', ['-Z1', pluginArchive])).stdout, /node_modules/)
+  assert.equal((await expectJson(host.desktop('state'))).room, null)
+  assert.deepEqual(host.changes, [])
 })
 
 test('requires a separate, revocable mobile grant for the private library', async (t) => {
@@ -679,7 +766,7 @@ test('collects original work from one session with the configured model and the 
   const fileSeq = append('deliverables/presented', { turn: 1, callId: 'collect-file', files: [
     { path: handout, description: 'Review handout' }, { path: editedBefore }, { path: editedDuring },
   ] })
-  const noteSeq = resultMessage(note, 1)
+  resultMessage(note, 1)
   append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   resultMessage('A synthetic draft from an unfinished turn.', 2)
   append('turn/end', { turn: 2, reason: { kind: 'aborted' } })
@@ -708,12 +795,12 @@ test('collects original work from one session with the configured model and the 
         assert.equal(options.model, selection.model)
         assert.equal(options.tools, undefined)
         const prompt = options.messages[0].content[0].text
-        for (const hidden of [privateMessage, 'unfinished turn', workspacePath, sessionId, handoutBody]) {
+        for (const hidden of [privateMessage, note, 'unfinished turn', workspacePath, sessionId, handoutBody]) {
           assert.ok(!prompt.includes(hidden))
         }
         const candidates = JSON.parse(prompt)
-        assert.deepEqual(candidates.map(({ kind }) => kind).sort(), ['file', 'file', 'note'])
-        assert.ok(candidates.some(({ excerpt }) => excerpt === note))
+        assert.deepEqual(candidates.map(({ kind }) => kind), ['file', 'file'])
+        assert.ok(candidates.some(({ excerpt }) => excerpt === 'Review handout'))
         assert.ok(!candidates.some(({ title }) => title === 'edited-before-selection.md'))
         const selected = candidates.map(({ id }) => id)
         const reply = JSON.stringify({ selected: [...selected, selected[0], 'invented'] })
@@ -743,15 +830,14 @@ test('collects original work from one session with the configured model and the 
   assert.deepEqual((await timeline()).events, [])
   malformed = false
   const result = await expectJson(collect())
-  assert.deepEqual([result.scanned, result.imported, result.skipped, result.unavailable], [3, 2, 0, 1])
+  assert.deepEqual([result.scanned, result.imported, result.skipped, result.unavailable], [2, 1, 0, 1])
   const { events: saved } = await timeline()
-  const entry = (seq) => saved.find(({ source }) => source.seq === seq)
-  const detail = ({ itemId, versionId }) => expectJson(host.desktop('library/item?' + new URLSearchParams({ id: itemId, versionId })))
-  const savedNote = await detail(entry(noteSeq))
-  assert.equal(savedNote.version.text, note)
-  assert.equal(savedNote.version.source.sessionId, sessionId)
-  const savedFile = await detail(entry(fileSeq))
+  assert.equal(saved.length, 1)
+  const [{ itemId, versionId, source }] = saved
+  assert.equal(source.seq, fileSeq)
+  const savedFile = await expectJson(host.desktop('library/item?' + new URLSearchParams({ id: itemId, versionId })))
   assert.equal(savedFile.version.source.fileIndex, 0)
+  assert.equal(savedFile.version.source.sessionId, sessionId)
   const download = 'library/file?' + new URLSearchParams({
     id: savedFile.item.id, versionId: savedFile.version.id, fileId: savedFile.version.files[0].id,
   })

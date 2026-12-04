@@ -104,6 +104,8 @@ test('private transcript preserves append-origin human and assistant text with e
     ] }),
     assistant(6, '替换后的内部摘要', { marker: { op: 'replace', from: 0, to: 5 } }),
     user(7, '再次追问'),
+    assistant(8, '中断时仍在生成的文本', { interrupted: true }),
+    assistant(9, '完整答复', { turn: 2 }),
   ]
   const { adapter, calls, logs } = await fixture(t, events)
   assert.equal(adapter.available(), true)
@@ -111,8 +113,9 @@ test('private transcript preserves append-origin human and assistant text with e
   assert.deepEqual(await adapter.read(SESSION), {
     id: SESSION, title: '示例标题', workspace: WORKSPACE, messages: [
       { seq: 0, messageId: 'user-0', role: 'user', text: '用户内容', at: ISO },
-      { seq: 5, messageId: 'assistant-5', role: 'assistant', text: '答复原文\n第二段', at: ISO },
+      { seq: 5, messageId: 'assistant-5', role: 'assistant', text: '答复原文\n第二段', at: ISO, progress: true },
       { seq: 7, messageId: 'user-7', role: 'user', text: '再次追问', at: ISO },
+      { seq: 9, messageId: 'assistant-9', role: 'assistant', text: '完整答复', at: ISO },
     ],
   })
   logs.set('standalone', { session: { header: { id: 'standalone' } }, events: [user(0, '独立会话')] })
@@ -126,7 +129,10 @@ test('private transcript preserves append-origin human and assistant text with e
 })
 
 test('selection rejects ineligible or missing messages and preserves first occurrence order', async (t) => {
-  const { adapter, calls, logs } = await fixture(t, [user(0, ' 私人文字\n '), assistant(1, '确定输出'), user(2, '重试', { kind: 'retry' })])
+  const { adapter, calls, logs } = await fixture(t, [
+    user(0, ' 私人文字\n '), assistant(1, '确定输出'), user(2, '重试', { kind: 'retry' }),
+    assistant(3, '中断时仍在生成的文本', { interrupted: true }),
+  ])
   logs.set('standalone', { session: { header: { id: 'standalone' } }, events: [user(0, '另一会话')] })
   const selected = await adapter.selectMessages([
     { sessionId: SESSION, seq: 1 }, { sessionId: 'standalone', seq: 0 },
@@ -166,7 +172,6 @@ test('preview is bounded and explicit selection never silently truncates text', 
   assert.equal(bounded.messages[0].text.isWellFormed(), true)
   assert(Buffer.byteLength(bounded.messages[0].text) <= 1024 * 1024)
   await assert.rejects(adapter.selectMessages([{ sessionId: SESSION, seq: largeSeq }]), { code: 'SESSION_SELECTION_TOO_LARGE' })
-  await assert.rejects(adapter.saveMessage({ sessionId: SESSION, seq: largeSeq }), { code: 'SESSION_SELECTION_TOO_LARGE' })
 })
 
 test('preview advances across an empty event window to older messages', async (t) => {
@@ -180,22 +185,15 @@ test('preview advances across an empty event window to older messages', async (t
   assert.equal(earlier.nextBefore, undefined)
 })
 
-test('manual assistant save resolves durable message IDs and never reads paths from text', async (t) => {
-  const { adapter, calls } = await fixture(t, [
-    user(0, '输入'), event(1, 'session/title', { title: '会话' }), assistant(2, '# 答案\n/path/from/prose.zip'),
+test('messages can be selected for sharing without reading paths from their text', async (t) => {
+  const text = '# 答案\n/path/from/prose.zip'
+  const { adapter, calls, store } = await fixture(t, [
+    user(0, '输入'), event(1, 'session/title', { title: '会话' }), assistant(2, text),
   ])
-  const saved = await adapter.saveMessage({ sessionId: SESSION, messageId: 'assistant-2', tags: ['检查'], collections: ['报告'] })
-  assert.equal(saved.item.title, '答案')
-  assert.deepEqual(saved.item.tags, ['检查'])
-  assert.deepEqual(saved.item.collections, ['报告'])
-  assert.equal(saved.version.text, '# 答案\n/path/from/prose.zip')
-  assert.deepEqual(saved.version.source, { type: 'session', sessionId: SESSION, seq: 2,
-    messageId: 'assistant-2', title: '会话', excerpt: '# 答案\n/path/from/prose.zip', at: ISO })
+  const [message] = await adapter.selectMessages([{ sessionId: SESSION, seq: 2 }])
+  assert.deepEqual([message.text, message.messageId, message.title], [text, 'assistant-2', '会话'])
   assert.deepEqual(calls.checked, [])
-  await assert.rejects(adapter.saveMessage({ sessionId: SESSION, seq: 0 }), { code: 'SESSION_MESSAGE_NOT_FOUND' })
-  await assert.rejects(adapter.saveMessage({ sessionId: SESSION, seq: 2, messageId: 'assistant-3' }), { code: 'SESSION_MESSAGE_NOT_FOUND' })
-  const same = await adapter.saveMessage({ sessionId: SESSION, seq: 2, messageId: 'assistant-2' })
-  assert.equal(same.version.id, saved.version.id)
+  assert.deepEqual((await store.list()).items, [])
 })
 
 test('explicit deliverables require a proven local file in the registered workspace', async (t) => {
@@ -297,29 +295,20 @@ test('opt-out before a queued archive reaches storage preserves manual delivery 
   assert.equal(saved.item.title, '输出.txt')
 })
 
-test('successful completed outputs create persistent review suggestions by default', async (t) => {
+test('auto-archive and collection ignore completed replies and paths mentioned in them', async (t) => {
   const records = []
-  const { adapter, emit, storePath, ctx, store, calls } = await fixture(t, records)
-  const worthwhile = '# 测试报告\n' + '合成数据用于验证长篇交付建议。'.repeat(18)
-  records.push(assistant(0, worthwhile), assistant(1, worthwhile, { turn: 2 }), assistant(2, '简短答复', { turn: 3 }))
+  const { adapter, emit, root, store, calls } = await fixture(t, records)
+  const path = join(root, 'not-delivered.md')
+  await writeFile(path, '未交付的本机文件')
+  const text = '# 测试报告\n' + '合成数据用于模拟一份完整的对话答复。'.repeat(18) + `\n${path}`
+  records.push(assistant(0, text), event(1, 'turn/end', { turn: 1, reason: { kind: 'completed' } }))
   const stop = adapter.start()
-  emit(records[0])
-  emit(event(3, 'turn/end', { turn: 1, reason: { kind: 'completed' } }))
-  emit(records[1])
-  emit(event(4, 'turn/end', { turn: 2, reason: { kind: 'aborted' } }))
-  emit(records[2])
-  emit(event(5, 'turn/end', { turn: 3, reason: { kind: 'completed' } }))
+  for (const record of records) emit(record)
   await stop()
   assert.deepEqual(calls.observed, [])
-  assert.equal((await store.list()).items.length, 0)
-  const restarted = createLibrarySessions(ctx, createLibraryStore(storePath))
-  const [candidate] = await restarted.suggestions(WORKSPACE)
-  assert.equal((await restarted.suggestions(WORKSPACE)).length, 1)
-  assert.equal(candidate.seq, 0)
-  assert.equal(candidate.messageId, 'assistant-0')
-  assert.equal(candidate.text, worthwhile)
-  await restarted.saveMessage({ sessionId: candidate.sessionId, seq: candidate.seq, messageId: candidate.messageId })
-  assert.deepEqual(await restarted.suggestions(WORKSPACE), [])
+  assert.deepEqual(await adapter.collectCandidates(SESSION), [])
+  assert.deepEqual(calls.checked, [])
+  assert.deepEqual((await store.list()).events, [])
 })
 
 test('disposal removes the postcommit listener and awaits an in-flight copy without holding event dispatch', async (t) => {
