@@ -20,13 +20,6 @@ function roomIdentity(room) {
   return room && { id: room.id, code: room.code, name: room.name || `邻座 ${room.code}` }
 }
 
-function sourceOfMessage(message) {
-  return {
-    type: 'session', sessionId: message.sessionId, seq: message.seq, messageId: message.messageId,
-    title: message.title, excerpt: message.text.slice(0, 320), at: message.at,
-  }
-}
-
 function fileName(file) {
   return file.name || 'file'
 }
@@ -43,7 +36,6 @@ function webLink(text) {
 function receivedMaterial(item) {
   if (!item) throw fail('not-found', 404)
   switch (item.kind) {
-    case 'note': return { kind: 'note', title: item.text.trim().slice(0, 80), text: item.text }
     case 'card': return { kind: 'card', title: item.card.title, text: item.card.body, tags: item.card.tags }
     case 'pack': return { kind: 'pack', title: '插件包', text: item.pack.code }
     case 'file':
@@ -83,7 +75,7 @@ function mobileVersion({ id, number, title, at }) {
 }
 
 export function createLibraryRoutes({
-  store, sessions, collector, getRoom, getInboxItem, withUpload, publish, sendJson, readBody, streamFile,
+  store, sessions, collector, getRoom, getInboxItem, withUpload, withCatalogArchive, publish, sendJson, readBody, streamFile,
   requireMobileHost, mobileFileData,
 }) {
   const previews = new Map()
@@ -135,15 +127,11 @@ export function createLibraryRoutes({
   async function state(req, res) {
     const query = queryOf(req)
     const filters = Object.fromEntries(LIST_FILTERS.filter((key) => query.has(key)).map((key) => [key, query.get(key)]))
-    const [result, registered, suggestions] = await Promise.all([
-      store.list(filters), registeredWorkspaces(), sessions.suggestions(filters.workspace),
-    ])
+    const [result, registered] = await Promise.all([store.list(filters), registeredWorkspaces()])
     const sessionAvailable = sessions.available()
     ok(res, {
       ...result,
       workspaces: libraryWorkspaces(result.workspaces, registered),
-      suggestions: suggestions.filter(({ sessionId }) => !filters.sessionId || sessionId === filters.sessionId)
-        .map((suggestion) => ({ ...suggestion, excerpt: suggestion.excerpt || suggestion.text?.slice(0, 320) })),
       room: roomIdentity(getRoom()),
       sessionAvailable,
       collectionAvailable: collector.available(),
@@ -193,8 +181,20 @@ export function createLibraryRoutes({
     })
   }
 
+  async function saveCatalog(body) {
+    const { catalog, name, tags, collections } = body
+    if (!['skill', 'plugin'].includes(catalog) || typeof name !== 'string' || !name || name.length > 512 || body.itemId || body.bucket) {
+      throw fail('bad-request')
+    }
+    const workspace = await requireWorkspace(body.workspace)
+    return withCatalogArchive(catalog, name, (artifact, catalogId) => store.save({
+      ...artifact, workspace, key: JSON.stringify(['catalog', catalog, catalogId]), tags, collections,
+    }))
+  }
+
   async function save(req, res) {
     const body = await readBody(req, MAX_SAVE_BODY_BYTES)
+    if (body.catalog !== undefined) return ok(res, await saveCatalog(body))
     if (body.bucket) return ok(res, await saveReceived(body))
     const current = body.itemId && await requireItem(body.itemId)
     const kind = body.kind ?? current?.item.kind
@@ -228,11 +228,6 @@ export function createLibraryRoutes({
     ok(res, result)
   }
 
-  async function message(req, res) {
-    const { sessionId, messageId, seq, tags, collections } = await readBody(req)
-    ok(res, await sessions.saveMessage({ sessionId, messageId, seq, tags, collections }))
-  }
-
   async function deliverable(req, res) {
     const { sessionId, seq, fileIndex, tags, collections } = await readBody(req)
     if (typeof sessions.saveDeliverable !== 'function') throw fail('sessions-unavailable', 503)
@@ -262,12 +257,6 @@ export function createLibraryRoutes({
     }
   }
 
-  async function ignore(req, res) {
-    const { key } = await readBody(req)
-    await store.ignoreSuggestion(key)
-    ok(res)
-  }
-
   async function projectEntry(selection, attachments) {
     if (typeof selection?.id !== 'string' || typeof selection?.versionId !== 'string') throw fail('invalid-selection')
     const { item, version } = await requireItem(selection.id, selection.versionId)
@@ -281,10 +270,6 @@ export function createLibraryRoutes({
     }
     const entry = { kind: item.kind, title: version.title, version: version.number, text: version.text, files }
     if (version.url) entry.url = webLink(version.url)
-    if (selection.includeSource === true && version.source?.excerpt) {
-      entry.excerpt = version.source.excerpt
-      entry.sourceTitle = version.source.title
-    }
     return { entry, ref: { id: item.id, versionId: version.id } }
   }
 
@@ -327,11 +312,9 @@ export function createLibraryRoutes({
     const id = randomBytes(16).toString('hex')
     const expiresAt = Date.now() + PREVIEW_TTL
     const room = roomIdentity(current)
-    const first = selectedMessages[0]
     previews.set(id, {
       id, current, room, snapshot, expiresAt, attachments,
-      entries: selected.map(({ ref }) => ref), workspace: first?.workspace,
-      source: first && sourceOfMessage(first), messagesCount: selectedMessages.length,
+      entries: selected.map(({ ref }) => ref),
     })
     ok(res, { preview: { id, room, expiresAt, ...snapshot } })
   }
@@ -343,11 +326,14 @@ export function createLibraryRoutes({
     if (!selected) throw fail('preview-expired', 409)
     if (!selected.sending && !selected.item) {
       requireRoom(selected.room.id)
-      const { id, room, entries, source, workspace, snapshot, messagesCount } = selected
+      const { id, room, entries, snapshot } = selected
       const at = Date.now()
-      selected.sending = publish(selected.current, { id, at, snapshot, attachments: selected.attachments }, (commit) => store.recordShare({
-        id, at, room, entries, source, workspace, snapshot, messagesCount, title: snapshot.title,
-      }, commit)).then((item) => { selected.item = item }).finally(() => { selected.sending = null })
+      const record = entries.length ? (commit) => store.recordShare({
+        id, at, room, entries, title: snapshot.title,
+        snapshot: { title: snapshot.title, entries: snapshot.entries, messages: [] },
+      }, commit) : undefined
+      selected.sending = publish(selected.current, { id, at, snapshot, attachments: selected.attachments }, record)
+        .then((item) => { selected.item = item }).finally(() => { selected.sending = null })
     }
     if (selected.sending) await selected.sending
     ok(res, { item: selected.item })
@@ -440,9 +426,10 @@ export function createLibraryRoutes({
     const filters = Object.fromEntries(LIST_FILTERS.filter((key) => key !== 'sessionId' && body[key] !== undefined)
       .map((key) => [key, body[key]]))
     const [result, registered] = await Promise.all([store.list(filters), registeredWorkspaces()])
-    const kinds = new Map(result.items.map(({ id, kind }) => [id, kind]))
+    const versions = new Map(result.items.flatMap(({ kind, versions }) => versions.map(({ id, files }) =>
+      [id, { kind, fileName: files[0]?.name }])))
     const events = result.events.map(({ id, type, title, at, itemId, versionId, number, source, room, shareId }) => ({
-      id, type, title, at, itemId, versionId, number, kind: kinds.get(itemId),
+      id, type, title, at, itemId, versionId, number, ...versions.get(versionId),
       source: mobileSource(source), room: room && roomLabel(room), shareId,
     }))
     const workspaces = libraryWorkspaces(result.workspaces, registered).map(({ id, label }) => ({ id, label }))
@@ -477,8 +464,7 @@ export function createLibraryRoutes({
     desktop: [
       ['/state', 'GET', state], ['/item', 'GET', detail], ['/file', 'GET', file],
       ['/save', 'POST', save], ['/upload', 'POST', upload, true], ['/auto', 'POST', auto],
-      ['/session', 'GET', session], ['/message', 'POST', message], ['/deliverable', 'POST', deliverable],
-      ['/collect', 'POST', collect], ['/ignore', 'POST', ignore],
+      ['/session', 'GET', session], ['/deliverable', 'POST', deliverable], ['/collect', 'POST', collect],
       ['/preview', 'POST', preview], ['/share', 'POST', share],
       ['/history', 'GET', history], ['/history-file', 'GET', historyFile],
       ['/mobile-access', 'POST', manageMobileAccess],

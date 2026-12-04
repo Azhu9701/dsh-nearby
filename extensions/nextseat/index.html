@@ -33,7 +33,7 @@
     </button>
     <button id="open-library" class="room-tool" type="button" aria-haspopup="dialog" aria-controls="library-panel" hidden>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16m4-11h4m-4 4h4"/></svg>
-      <span><strong>资料库</strong><small>历史与原件</small></span>
+      <span><strong>资料库</strong><small>文件、技能和插件</small></span>
     </button>
   </div>
 
@@ -262,11 +262,11 @@
         <button id="library-paste" type="button" hidden>粘贴访问码</button>
       </div>
     </form>
-    <section id="library-timeline" aria-label="资料时间线" hidden>
+    <section id="library-timeline" aria-label="成果时间线" hidden>
       <form id="library-search" role="search" autocomplete="off">
-        <label for="library-query" class="sr-only">搜索资料</label>
+        <label for="library-query" class="sr-only">搜索成果</label>
         <div class="library-search-row">
-          <input id="library-query" name="q" type="search" placeholder="搜索资料" maxlength="1024" autocomplete="off" enterkeyhint="search">
+          <input id="library-query" name="q" type="search" placeholder="搜索成果" maxlength="1024" autocomplete="off" enterkeyhint="search">
           <button class="primary" type="submit">搜索</button>
         </div>
         <div class="library-filters">
@@ -278,7 +278,7 @@
       <div id="library-events"></div>
       <button id="library-more" type="button" hidden>加载更早记录</button>
     </section>
-    <section id="library-detail" aria-label="资料详情" hidden>
+    <section id="library-detail" aria-label="成果详情" hidden>
       <button id="library-back" type="button">返回时间线</button>
       <div id="library-content"></div>
     </section>

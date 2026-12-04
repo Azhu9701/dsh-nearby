@@ -74,12 +74,11 @@ Reload when prompted (or press the refresh button in the sidebar), then open the
 
 ![Demo](assets/demo.gif)
 
-### Library and conversation sources
+### Library and conversation sharing
 
-- Open **NextSeat → Library** on the computer to add notes, links, prompts or files. You can also save items from the room or computer inbox. The timeline shows saves, revisions and shares, with search and filters for workspace, conversation, date and collection.
-- **Auto-archive** is on by default for registered workspaces. New DSH deliverables are saved locally, and eligible replies appear as suggestions. Select a workspace in the library to turn it off. Workspaces where you previously turned it off keep that setting. Open an item to switch versions, read its original excerpt or return to the source conversation.
-- Click **Collect from conversation** in the conversation header or after filtering the library by conversation. Your configured DSH model reviews excerpts from recent completed replies and delivered files. NextSeat saves the selected original replies and available files locally with their sources. You can also save an individual reply or delivered file.
-- In the room, choose **Add attachment → Choose from library** to select versions. From a conversation, use **Share to NextSeat** to select messages. Review the materials, attachment names and excerpts guests will see, then confirm. After closing the room, you can still find the exact versions and attachments in the timeline's share record.
+- On the computer, open **NextSeat → Library → Add** to save Markdown, PDFs, images, videos or other files. You can also choose a skill or plugin from the local catalog, save an item from a room or inbox, or add your own note, link or prompt. Search the timeline or filter by workspace, source conversation, date or collection.
+- **Auto-archive** saves new DSH deliverables with their sources for registered workspaces. It is on by default and keeps any earlier opt-outs. **Collect from conversation** lets the configured DSH model review recent delivered file names and descriptions, then saves the selected available files locally. Open any result to see earlier versions and its source.
+- In a conversation, click **Share to NextSeat**, select messages and review what guests will see before sending to the room. Use **Add attachment → Choose from library** in the room to share a specific artifact version. Message-only shares stay in the room. For mixed shares, the library history retains the chosen artifacts and attachments. Older conversation archives remain on disk and are hidden from the library and search.
 - A desktop session authenticated as the DSH owner can manage the library and grant read-only access to paired phones. Room guests can read the copies shared to their room.
 
 ### Use NextSeat in the DSH mobile app

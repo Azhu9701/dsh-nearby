@@ -1473,17 +1473,17 @@ async function skillStats(dir) {
   return stat
 }
 
-function describeDirSkill(dir, name, description, whenToUse, st, extra) {
+function describeDirSkill(dir, real, name, description, whenToUse, st, extra) {
   return {
     id: basename(dir),
+    catalogId: 'skill:' + createHash('sha256').update(real).digest('hex'),
     name: name || basename(dir),
     description: String(description || '').slice(0, 300),
     whenToUse: String(whenToUse || '').slice(0, 240),
     files: st.files,
     bytes: st.bytes,
     capped: st.capped,
-    root: dirname(dir),
-    dir,
+    dir: real,
     ...extra,
   }
 }
@@ -1512,7 +1512,7 @@ async function listSkills() {
         seen.add(real)
         const st = await skillStats(dir)
         found.push(
-          describeDirSkill(dir, s.name, s.description, s.whenToUse, st, {
+          describeDirSkill(dir, real, s.name, s.description, s.whenToUse, st, {
             source: String(s.source || ''),
             provider: String(s.provider || ''),
           }),
@@ -1551,7 +1551,7 @@ async function listSkills() {
         seen.add(real)
         const meta = parseSkillMeta(doc)
         const st = await skillStats(dir)
-        found.push(describeDirSkill(dir, meta.name || e.name, meta.description, meta.whenToUse, st))
+        found.push(describeDirSkill(dir, real, meta.name || e.name, meta.description, meta.whenToUse, st))
       }
     }
   }
@@ -1559,9 +1559,15 @@ async function listSkills() {
   return found.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-function pickSkill(skills, want) {
-  const key = String(want || '').trim().toLowerCase()
-  if (!key) return null
+function pickSkill(skills, want, exact = false) {
+  const selector = String(want || '').trim()
+  if (!selector) return null
+  if (selector.startsWith('skill:')) return skills.find(({ catalogId }) => catalogId === selector)
+  if (exact) {
+    const matches = skills.filter(({ id }) => id === want)
+    return matches.length === 1 ? matches[0] : null
+  }
+  const key = selector.toLowerCase()
   return (
     skills.find((s) => s.id.toLowerCase() === key) ||
     skills.find((s) => String(s.name).toLowerCase() === key) ||
@@ -1589,58 +1595,71 @@ function runCapture(cmd, args, opts) {
   })
 }
 
-/**
- * 把本机技能库里的一个技能打包成 zip 放进房间。
- * 技能目录必须在 skillRoots() 里，压缩走系统 zip（-X 去掉额外属性）。
- */
-async function shareSkill(r, want, from) {
-  const fail = (code, message) => {
-    const err = new Error(message)
-    err.code = code
-    return err
+async function withCatalogPackage(kind, want, use, forLibrary = false) {
+  let directory
+  let metadata
+  let catalogId
+  let name
+  let exclude = []
+  if (kind === 'skill') {
+    const selected = pickSkill(await listSkills(), want, forLibrary)
+    if (!selected) throw invalidArchive('NO_SKILL', '本机技能库里没有这个技能：' + want)
+    const { id, dir, name: title, description, whenToUse, files, bytes } = selected
+    directory = dir
+    catalogId = selected.catalogId
+    metadata = { id, name: title, description, whenToUse, files, bytes }
+    name = safeName(`${id}.skill.zip`)
+  } else {
+    const list = await localBundles(hostCtx)
+    if (!list.available) throw invalidArchive('NO_MANAGER', '这台机器的 DSH 没有插件管理服务')
+    const key = String(want || '').trim()
+    const selected = list.entries.find(({ name, dir }) => name === key || (!forLibrary && basename(dir) === key))
+    if (!selected) throw invalidArchive('NO_PLUGIN', '本机没有这个本地插件：' + key)
+    const { dir, name: title, version, description, files, bytes } = selected
+    directory = dir
+    catalogId = title
+    metadata = { name: title, version, description, files, bytes }
+    name = safeName(`${basename(dir)}.plugin.zip`)
+    exclude = ['-x', '*/node_modules/*', 'node_modules/*', '*/.git/*', '.git/*']
   }
-  if (r.items.length >= MAX_ITEMS) throw fail('ROOM_FULL', '房间里的东西太多了')
-  const skill = pickSkill(await listSkills(), want)
-  if (!skill) throw fail('NO_SKILL', '本机技能库里没有这个技能：' + want)
 
-  const tmpDir = join(ROOT, 'tmp')
-  await fsp.mkdir(tmpDir, { recursive: true })
-  const zipPath = join(tmpDir, `${skill.id}-${randomBytes(5).toString('hex')}.zip`)
+  const temporary = join(ROOT, 'tmp')
+  await fsp.mkdir(temporary, { recursive: true, mode: 0o700 })
+  const work = await fsp.mkdtemp(join(temporary, 'package-'))
   try {
-    await runCapture('zip', ['-r', '-q', '-X', zipPath, '.'], { cwd: skill.dir })
-    const stat = await fsp.stat(zipPath)
-    if (stat.size > MAX_ARCHIVE_BYTES) throw fail('TOO_LARGE', '技能包超过 2 GiB 上限')
+    const path = join(work, name)
+    // Library copies must be installable and must never follow links outside the selected directory.
+    const flags = forLibrary ? ['-r', '-q', '-X', '-y'] : ['-r', '-q', '-X']
+    await runCapture('zip', [...flags, path, '.', ...exclude], { cwd: directory })
+    const { size } = await fsp.stat(path)
+    if (size > MAX_ARCHIVE_BYTES) throw invalidArchive('TOO_LARGE', kind === 'skill' ? '技能包超过 2 GiB 上限' : '插件包超过 2 GiB 上限')
+    const item = { kind, path, name, [kind]: metadata }
+    if (forLibrary) await inspectInstallArchive(item, kind)
+    return await use(item, catalogId)
+  } finally {
+    await fsp.rm(work, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function shareCatalogPackage(r, kind, want, from) {
+  if (r.items.length >= MAX_ITEMS) throw invalidArchive('ROOM_FULL', '房间里的东西太多了')
+  return withCatalogPackage(kind, want, async ({ path, ...archive }) => {
     const filesDir = join(r.dir, 'files')
     await fsp.mkdir(filesDir, { recursive: true })
-    const clean = safeName(`${skill.id}.skill.zip`)
     const id = randomBytes(6).toString('hex')
-    const dest = join(filesDir, `${id}-${clean}`)
+    const dest = join(filesDir, `${id}-${archive.name}`)
     const hasher = makeHasher(MAX_ARCHIVE_BYTES)
-    await pipeline(createReadStream(zipPath), hasher.stream, createWriteStream(dest))
+    await pipeline(createReadStream(path), hasher.stream, createWriteStream(dest))
     const item = {
-      id,
-      kind: 'skill',
-      dir: 'to-guests',
-      name: clean,
-      size: hasher.size,
-      sha256: hasher.digest(),
-      at: Date.now(),
-      path: dest,
-      from,
-      skill: {
-        id: skill.id,
-        name: skill.name,
-        description: skill.description,
-        whenToUse: skill.whenToUse,
-        files: skill.files,
-        bytes: skill.bytes,
-      },
+      ...archive, id, dir: 'to-guests', size: hasher.size, sha256: hasher.digest(), at: Date.now(), path: dest, from,
     }
     r.items.push(item)
     return item
-  } finally {
-    void fsp.rm(zipPath, { force: true }).catch(() => {})
-  }
+  })
+}
+
+function shareSkill(r, want, from) {
+  return shareCatalogPackage(r, 'skill', want, from)
 }
 
 function invalidArchive(code, message) {
@@ -2012,61 +2031,18 @@ async function localBundles(ctx) {
   return { available: true, entries }
 }
 
-/** 把一个本地插件目录打成 zip 放进房间。 */
-async function shareLocalPlugin(r, want, from) {
-  const fail = (code, message) => {
-    const err = new Error(message)
-    err.code = code
-    return err
-  }
-  if (r.items.length >= MAX_ITEMS) throw fail('ROOM_FULL', '房间里的东西太多了')
-  const list = await localBundles(hostCtx)
-  if (!list.available) throw fail('NO_MANAGER', '这台机器的 DSH 没有插件管理服务')
-  const key = String(want || '').trim()
-  const hit = list.entries.find((e) => e.name === key || basename(e.dir) === key)
-  if (!hit) throw fail('NO_PLUGIN', '本机没有这个本地插件：' + key)
+function shareLocalPlugin(r, want, from) {
+  return shareCatalogPackage(r, 'plugin', want, from)
+}
 
-  const tmpDir = join(ROOT, 'tmp')
-  await fsp.mkdir(tmpDir, { recursive: true })
-  const zipPath = join(tmpDir, `local-plugin-${randomBytes(5).toString('hex')}.zip`)
-  try {
-    await runCapture(
-      'zip',
-      ['-r', '-q', '-X', zipPath, '.', '-x', '*/node_modules/*', 'node_modules/*', '*/.git/*', '.git/*'],
-      { cwd: hit.dir },
-    )
-    const stat = await fsp.stat(zipPath)
-    if (stat.size > MAX_ARCHIVE_BYTES) throw fail('TOO_LARGE', '插件包超过 2 GiB 上限')
-    const filesDir = join(r.dir, 'files')
-    await fsp.mkdir(filesDir, { recursive: true })
-    const clean = safeName(`${basename(hit.dir)}.plugin.zip`)
-    const id = randomBytes(6).toString('hex')
-    const dest = join(filesDir, `${id}-${clean}`)
-    const hasher = makeHasher(MAX_ARCHIVE_BYTES)
-    await pipeline(createReadStream(zipPath), hasher.stream, createWriteStream(dest))
-    const item = {
-      id,
-      kind: 'plugin',
-      dir: 'to-guests',
-      name: clean,
-      size: hasher.size,
-      sha256: hasher.digest(),
-      at: Date.now(),
-      path: dest,
-      from,
-      plugin: {
-        name: hit.name,
-        version: hit.version,
-        description: hit.description,
-        files: hit.files,
-        bytes: hit.bytes,
-      },
-    }
-    r.items.push(item)
-    return item
-  } finally {
-    void fsp.rm(zipPath, { force: true }).catch(() => {})
-  }
+function withLibraryCatalogArchive(kind, name, save) {
+  return withCatalogPackage(kind, name, (archive, catalogId) => {
+    const metadata = archive[kind]
+    return save({
+      kind, title: metadata.name, text: metadata.description || '',
+      files: [{ path: archive.path, name: archive.name }],
+    }, catalogId)
+  }, true)
 }
 
 async function installLocalPlugin(item) {
@@ -2118,11 +2094,15 @@ async function publishLibraryShare(selected, { id, at, snapshot, attachments }, 
     id, at, kind: 'library-share', name: snapshot.title, from: selected.hostName, dir: 'to-guests',
     shared: snapshot, attachments,
   }
-  await record((commit) => {
-    checkRoom()
-    commit()
+  if (record) {
+    await record((commit) => {
+      checkRoom()
+      commit()
+      selected.items.push(item)
+    })
+  } else {
     selected.items.push(item)
-  })
+  }
   return publicItem(item)
 }
 
@@ -3137,6 +3117,7 @@ async function hostSkills(req, res, mobile = false) {
       count: skills.length,
       skills: skills.map((s) => ({
         id: s.id,
+        catalogId: s.catalogId,
         name: s.name,
         description: s.description,
         whenToUse: s.whenToUse,
@@ -4188,7 +4169,8 @@ export function apply(ctx) {
   ctx.effect(() => collector.dispose)
   const libraryRoutes = createLibraryRoutes({
     store: libraryStore, sessions, collector, getRoom: () => room, getInboxItem: remoteInbox.get,
-    withUpload: withLibraryUpload, publish: publishLibraryShare, sendJson, readBody: readMobileBody,
+    withUpload: withLibraryUpload, withCatalogArchive: withLibraryCatalogArchive,
+    publish: publishLibraryShare, sendJson, readBody: readMobileBody,
     streamFile, requireMobileHost, mobileFileData,
   })
   for (const [route, method, handler, raw] of libraryRoutes.desktop) {
