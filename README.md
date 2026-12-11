@@ -78,7 +78,7 @@ dsh plugin --profile web add github:Azhu9701/dsh-nearby
 
 电脑端开房后点 **分享模型额度**，选择额度来源，再生成聊天二维码。连接同一 Wi‑Fi 的访客扫码即可在浏览器聊天。
 
-- **采了么**：在 [采了么令牌页](https://ai.caileme.top/console/token) 创建带额度和到期时间的专用令牌，在邻座填写令牌和可用模型 ID。采了么负责扣费。
+- **采了么**：填写授权上限，打开采了么授权页登录并确认。回到邻座选择模型即可发码。邻座复用开源 [Sign in with New API SDK](https://github.com/Azhu9701/sign-in-with-newapi/tree/fb3928be0f522128dcf1cadd495965bceb3715d0/packages/ts)，通过本机浏览器完成授权。采了么负责扣费，可在 [采了么令牌页](https://ai.caileme.top/keys) 管理授权。
 - **Magpie**：启动本机默认端口 `3425` 的 Magpie，选择可分享的文字聊天模型，填写 token 上限和有效期。邻座签发短期密钥，使用 Magpie 自己的用量统计。若当前版本允许失效密钥退回本机免密模式，需先在 **Magpie → 设置 → 网络与共享** 开启局域网共享；邻座只在能确认无效密钥会被拒绝时发码。支持多人使用的模型渠道由房主选择。
 
 所有扫码访客共用一份额度。到期、额度用完、房主停用链接或关房后，访客无法发起新调用。访客只拿到聊天链接。房主电脑重启后需要重新发码。

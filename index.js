@@ -25,6 +25,7 @@ import { createLibrarySessions } from './library-sessions.js'
 import { createLibraryCollector } from './library-collector.js'
 import { createLibraryRoutes } from './library-api.js'
 import { createModelChat } from './model-chat.js'
+import { cailemeLoginView, startCailemeLogin } from './caileme-login.js'
 import { INVITE_PATH, claimModelInvite, createRemoteModelReceiver, inviteAddress } from './remote-model.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -629,6 +630,7 @@ async function closeRoom(reason, { immediate = false } = {}) {
   if (r.timer) clearTimeout(r.timer)
   stopRelay(r)
   r.transfer.abort()
+  if (r.cailemeLogin) delete r.cailemeLogin.key
   void stopModelChat(r).catch(() => {})
   const uploads = [...r.uploads.values()]
   r.uploads.clear()
@@ -2742,6 +2744,21 @@ async function hostMagpieModels(req, res) {
   if (r) sendJson(res, 200, { ok: true, models: await modelChat.models(r.transfer.signal) })
 }
 
+async function hostCailemeLoginState(req, res) {
+  const roomId = new URL(req.url, 'http://localhost').searchParams.get('roomId')
+  const r = currentHostRoom(res, roomId)
+  if (r) sendJson(res, 200, { ok: true, login: cailemeLoginView(r) })
+}
+
+async function hostCailemeLogin(req, res) {
+  const { roomId, budget } = await readMobileBody(req, 4096)
+  const r = currentHostRoom(res, roomId ?? null)
+  if (!r) return
+  await startCailemeLogin(r, budget)
+  if (room !== r) throw shareError('room-changed', 409)
+  sendJson(res, 200, { ok: true, login: cailemeLoginView(r) })
+}
+
 async function hostOpenModelChat(req, res) {
   const { roomId, source, key, model, tokens, minutes, remote } = await readMobileBody(req, 4096)
   const r = currentHostRoom(res, roomId ?? null)
@@ -2762,7 +2779,8 @@ async function hostOpenModelChat(req, res) {
         origin = inviteAddress(r.relay.url, true)
       } catch { throw shareError('model-invite-no-https', 409) }
     }
-    share = await modelChat.create({ source, key, model, tokens, minutes, roomExpiresAt: r.expiresAt, signal: r.transfer.signal })
+    const authorizedKey = (source === 'caileme' && r.cailemeLogin?.status === 'ready') ? r.cailemeLogin.key : undefined
+    share = await modelChat.create({ source, key: authorizedKey ?? key, model, tokens, minutes, roomExpiresAt: r.expiresAt, signal: r.transfer.signal })
     if (room !== r) throw shareError('room-changed', 409)
     modelChat.status(share)
     const url = remote ? new URL(INVITE_PATH, origin) : new URL('/chat', local.url)
@@ -4368,6 +4386,8 @@ export function apply(ctx) {
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/room-relay', 'POST', hostSetRelay, false))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat', 'GET', hostModelChatState, false, false, true))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/magpie-models', 'GET', hostMagpieModels, false, false, true))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/caileme-login', 'GET', hostCailemeLoginState, false, false, true))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/caileme-login/start', 'POST', hostCailemeLogin, false, false, true))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/open', 'POST', hostOpenModelChat, false, false, true))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/stop', 'POST', hostStopModelChat, false, false, true))
   const receiver = createRemoteModelReceiver(ctx)

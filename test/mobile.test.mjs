@@ -236,10 +236,23 @@ test('serves a Caileme chat QR with owner-only setup and enforces quota and room
   }
   const calls = []
   const realFetch = globalThis.fetch
+  let redeem
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (new URL(url).origin !== 'https://ai.caileme.top') return realFetch(url, options)
+    const address = new URL(url)
+    if (address.origin !== 'https://ai.caileme.top') return realFetch(url, options)
+    if (address.pathname === '/.well-known/newapi-auth.json') return Response.json({
+      spec_version: '0.1', issuer: address.origin, api_base: address.origin + '/v1',
+      authorization_endpoint: address.origin + '/authorize', token_endpoint: address.origin + '/siwna/token',
+      profiles_supported: ['lite', 'pkce'], code_challenge_methods_supported: ['S256'],
+    })
+    if (address.pathname === '/siwna/token') {
+      redeem = JSON.parse(options.body)
+      return Response.json({ api_key: fixtureKey, api_base: address.origin + '/v1', unlimited_quota: false,
+        remaining_quota: 1, expires_at: quota.expires_at })
+    }
     assert.equal(options.headers.authorization, `Bearer ${fixtureKey}`)
     assert.equal(options.redirect, 'error')
+    if (address.pathname === '/v1/models') return Response.json({ data: [{ id: 'fixture-chat' }] })
     if (new URL(url).pathname === '/api/usage/token/') return Response.json({ data: quota })
     assert.equal(new URL(url).pathname, '/v1/chat/completions')
     calls.push(JSON.parse(options.body))
@@ -270,7 +283,26 @@ test('serves a Caileme chat QR with owner-only setup and enforces quota and room
   quota.expires_at = 0
   assert.equal((await expectJson(host.desktop('model-chat/open', input), 400)).error, 'caileme-token-needs-limits')
   quota.expires_at = savedExpiry
-  const { share } = await expectJson(host.desktop('model-chat/open', input))
+  const { login } = await expectJson(host.desktop('model-chat/caileme-login/start', { roomId: room.id, budget: 1 }))
+  assert.equal(login.status, 'waiting')
+  const authorization = new URL(login.url)
+  assert.equal(authorization.origin + authorization.pathname, 'https://ai.caileme.top/authorize')
+  assert.equal(authorization.searchParams.get('profile'), 'pkce')
+  assert.equal(authorization.searchParams.get('default_quota'), '1')
+  const callback = new URL(authorization.searchParams.get('redirect_uri'))
+  callback.searchParams.set('state', 'wrong-state')
+  assert.equal((await realFetch(callback)).status, 400)
+  assert.equal(redeem, undefined)
+  callback.searchParams.set('state', authorization.searchParams.get('state'))
+  callback.searchParams.set('code', 'fixture-authorization-code')
+  assert.equal((await realFetch(callback)).status, 200)
+  assert.equal(redeem.code, 'fixture-authorization-code')
+  assert.equal(redeem.redirect_uri, authorization.searchParams.get('redirect_uri'))
+  const { createHash } = await import('node:crypto')
+  assert.equal(createHash('sha256').update(redeem.code_verifier).digest('base64url'), authorization.searchParams.get('code_challenge'))
+  const ready = await expectJson(host.desktop('model-chat/caileme-login?roomId=' + room.id))
+  assert.deepEqual(ready.login, { status: 'ready', models: ['fixture-chat'] })
+  const { share } = await expectJson(host.desktop('model-chat/open', { roomId: room.id, source: 'caileme', model: 'fixture-chat' }))
   assert.ok(!JSON.stringify(share).includes(fixtureKey))
   assert.match(share.qr, /^data:image\/svg\+xml/)
   assert.equal(share.expiresAt, quota.expires_at * 1000)

@@ -78,7 +78,7 @@ Reload when prompted (or press the refresh button in the sidebar), then open the
 
 Open a room on the computer, choose **Share model access**, pick a quota source, and generate the QR code. Guests on the same Wi-Fi can scan it to chat in their browser.
 
-- **Caileme**: Create a dedicated key with a finite quota and expiration on the [Caileme token page](https://ai.caileme.top/console/token). Enter the key and an available model ID. Caileme meters usage.
+- **Caileme**: Enter a spending limit and open the Caileme authorization page to sign in and confirm. Back in NextSeat, choose a model and create the invite. NextSeat uses the open-source [Sign in with New API SDK](https://github.com/Azhu9701/sign-in-with-newapi/tree/fb3928be0f522128dcf1cadd495965bceb3715d0/packages/ts) with the host computer’s browser. Caileme meters usage and lets you manage authorizations on its [token page](https://ai.caileme.top/keys).
 - **Magpie**: Run local Magpie on its default port `3425`, choose a text chat model eligible for sharing, and set the token limit and lifetime. NextSeat issues a short-lived key and uses Magpie's own metering. If your Magpie version treats invalid keys as unauthenticated local requests, enable local network sharing in **Magpie → Settings → Network and sharing**. NextSeat issues keys only after verifying that Magpie rejects an invalid key on the route guests will use.
 
 All guests share the quota. Guests receive a chat link and can start new calls until the quota runs out, the link expires, the host disables it, or the room closes. Generate a new QR code after restarting the host computer.
