@@ -74,6 +74,17 @@ Reload when prompted (or press the refresh button in the sidebar), then open the
 
 ![Demo](assets/demo.gif)
 
+### Share model access
+
+Open a room on the computer, choose **Share model access**, pick a quota source, and generate the QR code. Guests on the same Wi-Fi can scan it to chat in their browser.
+
+- **Caileme**: Create a dedicated key with a finite quota and expiration on the [Caileme token page](https://ai.caileme.top/console/token). Enter the key and an available model ID. Caileme meters usage.
+- **Magpie**: Run local Magpie on its default port `3425`, choose a text chat model eligible for sharing, and set the token limit and lifetime. NextSeat issues a short-lived key and uses Magpie's own metering. If your Magpie version treats invalid keys as unauthenticated local requests, enable local network sharing in **Magpie → Settings → Network and sharing**. NextSeat issues keys only after verifying that Magpie rejects an invalid key on the route guests will use.
+
+All guests share the quota. Guests receive a chat link and can start new calls until the quota runs out, the link expires, the host disables it, or the room closes. Generate a new QR code after restarting the host computer.
+
+**Use a remote model in the current session**: As the host, check **Invite into a session across networks** and send the invitation through NextSeat's HTTPS tunnel. As the recipient, copy the full link and click **Use shared model** at the top of the current DeepSeek Harness session. Paste the link if clipboard access is unavailable. One session can claim each invitation. The next message uses the shared model and sends the request's conversation context to it. When the quota runs out or the invitation expires, NextSeat removes the temporary model and restores the session's original model, preserving the conversation. You can also switch back early. The host computer and its HTTPS tunnel must stay online.
+
 ### Library and conversation sharing
 
 - On the computer, open **NextSeat → Library → Add** to save Markdown, PDFs, images, videos or other files. You can also choose a skill or plugin from the local catalog, save an item from a room or inbox, or add your own note, link or prompt. Search the timeline or filter by workspace, source conversation, date or collection.

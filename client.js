@@ -72,6 +72,52 @@ window.__ModuleLoader__.load({
       minute: ['分', 'min'],
       second: ['秒', 's'],
       invite: ['邀请访客', 'Invite guests'],
+      cailemeChat: ['分享模型额度', 'Share model access'],
+      cailemeChatHint: ['在采了么创建一把专用令牌，设置有限额度和到期时间。同一 Wi‑Fi 的访客扫码就能聊，共用这把令牌的额度。', 'Create a dedicated Caileme key with a finite quota and expiration. Guests on the same Wi-Fi can scan to chat and share this key’s quota.'],
+      cailemeChatTokenPage: ['打开采了么令牌页', 'Open Caileme tokens'],
+      cailemeChatKey: ['采了么限额令牌', 'Limited Caileme key'],
+      cailemeChatModel: ['模型 ID', 'Model ID'],
+      cailemeChatCreate: ['生成聊天二维码', 'Create chat QR code'],
+      modelInviteRemote: ['跨网络邀请到对方当前会话', 'Invite into a session across networks'],
+      modelInviteCreate: ['生成远程邀请', 'Create remote invitation'],
+      modelInviteHttps: ['远程邀请需要邻座的 HTTPS 跨网络通道。请检查跨网络邀请状态后重试。', 'Remote invites require NextSeat’s HTTPS tunnel. Check the cross-network invitation and retry.'],
+      modelInviteUse: ['使用分享模型', 'Use shared model'],
+      modelInviteUseHint: ['从剪贴板领取邻座邀请并切换当前会话。使用期间，本会话的请求和所需上下文会发给分享方的模型。', 'Read a NextSeat invite from the clipboard and switch this session. Requests and their context go to the sharer’s model.'],
+      modelInvitePaste: ['粘贴邻座远程邀请链接', 'Paste the NextSeat remote invitation'],
+      modelInviteInvalid: ['没有找到可用的邻座远程邀请链接。', 'No valid NextSeat remote invite was found.'],
+      modelInviteEnded: ['邀请已到期，或房主关闭了分享。', 'The invite expired or the host closed the share.'],
+      modelInviteClaimed: ['这张邀请已被领取。', 'This invite has already been claimed.'],
+      modelInviteUnavailable: ['无法领取邀请，请检查对方的邻座是否在线。', 'Could not claim the invite. Check the host’s NextSeat connection.'],
+      modelInviteUnsupported: ['当前 DeepSeek Harness 配置无法切换到共享模型。', 'This DeepSeek Harness setup cannot switch to a shared model.'],
+      modelInviteSelected: ['下一条消息使用', 'Next message will use'],
+      modelInviteRestore: ['切回原模型', 'Switch back'],
+      cailemeChatStop: ['停用聊天链接', 'Disable chat link'],
+      cailemeChatLink: ['聊天链接', 'Chat link'],
+      cailemeChatQuota: ['最近核对的令牌余额', 'Last checked key balance'],
+      cailemeChatExpiry: ['聊天到期时间', 'Chat expires'],
+      cailemeChatLimits: ['请在采了么给这把令牌设有限额度和到期时间。', 'Set a finite quota and expiration for this key in Caileme.'],
+      cailemeChatBadKey: ['令牌无效，或已无法从采了么读取用量。', 'Caileme did not accept this key or could not return its quota.'],
+      cailemeChatBadModel: ['请填写这把令牌可用的模型 ID。', 'Enter a model ID available to this key.'],
+      cailemeChatNoLan: ['这台电脑没有可用的局域网地址。', 'This computer has no LAN address for sharing.'],
+      cailemeChatEnded: ['令牌已过期，或房间已关闭。', 'The key expired or the room closed.'],
+      cailemeChatLinkEnded: ['聊天链接已到期。', 'The chat link expired.'],
+      cailemeChatUsed: ['这把令牌的额度已用完。', 'This key has exhausted its quota.'],
+      cailemeChatExists: ['这个房间已有聊天链接，或正在生成。', 'This room already has a chat link or is creating one.'],
+      cailemeChatOwner: ['只有房主能管理模型额度。', 'Only the owner can manage model access.'],
+      cailemeChatError: ['暂时无法设置聊天，请检查连接后重试。', 'Chat setup is unavailable. Check your connection and retry.'],
+      modelChatSource: ['额度来源', 'Quota source'],
+      magpieChatHint: ['邻座会为同一 Wi‑Fi 的访客签发短期密钥。所有访客共用 token 上限，关房立即停止聊天。', 'NextSeat issues a short-lived key for guests on the same Wi-Fi. Guests share the token limit, and closing the room ends chat.'],
+      magpieChatTokens: ['Token 上限', 'Token limit'],
+      magpieChatMinutes: ['有效期（分钟）', 'Expires in (minutes)'],
+      magpieChatModel: ['选择聊天模型', 'Choose a chat model'],
+      magpieChatModelGone: ['该模型已不可用，请刷新模型列表并重新选择。', 'This model is no longer available. Refresh the list and choose again.'],
+      magpieChatModelsEmpty: ['Magpie 里没有可用的文字聊天模型。', 'Magpie has no text chat models.'],
+      magpieChatUnavailable: ['连不上本机 Magpie，请确认它已启动。', 'Could not reach local Magpie. Check that it is running.'],
+      magpieChatSharing: ['请在 Magpie → 设置 → 网络与共享中开启局域网共享，以验证访客请求使用受限密钥。', 'In Magpie → Settings → Network and sharing, enable local network sharing so guest calls require a limited key.'],
+      magpieChatStrict: ['本机 Magpie 未拒绝无效密钥，无法安全签发。', 'This Magpie gateway accepted an invalid key. Limited sharing is unavailable.'],
+      magpieChatBudget: ['请填写有效的 token 上限和有效期。', 'Enter a valid token limit and lifetime.'],
+      magpieChatShort: ['房间剩余时间不足 1 分钟，请重新开房。', 'The room has less than a minute left. Open a new room.'],
+      magpieChatStopped: ['聊天链接已停用。Magpie 未确认撤销短期密钥，密钥仍会按时到期。', 'The chat link is disabled. Magpie did not confirm revocation. The key will still expire.'],
       settings: ['房间设置', 'Room settings'],
       participants: ['房间里的人', 'Room visitors'],
       online: ['在线', 'Online'],
@@ -1712,6 +1758,131 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function MagpieChatModels({ roomId, t, model, setModel, disabled }) {
+      const source = useOnce('/model-chat/magpie-models?' + new URLSearchParams({ roomId }), roomId)
+      if (source.error) return h(React.Fragment, null,
+        h(Notice, { error: true }, t('magpieChatUnavailable')), h(Button, { onClick: source.retry }, t('refresh')))
+      if (!source.data) return h('small', { role: 'status' }, t('loading'))
+      return h(React.Fragment, null,
+        source.data.models.length ? h('label', null, t('magpieChatModel'), h('select', {
+          className: 'dn-select', required: true, value: model, disabled, onChange: (event) => setModel(event.target.value),
+        }, h('option', { value: '' }, t('magpieChatModel')), ...source.data.models.map(({ id, label }) =>
+          h('option', { key: id, value: id }, id === label ? id : `${label} · ${id}`)))) : h(Notice, null, t('magpieChatModelsEmpty')),
+        h(Button, { variant: 'small', disabled, onClick: () => { setModel(''); source.retry() } }, t('refresh')),
+      )
+    }
+
+    function ModelChat({ room, t, copy }) {
+      const source = useOnce('/model-chat?' + new URLSearchParams({ roomId: room.id }), room.id)
+      const action = useAction()
+      const keyField = useRef(null)
+      const [provider, setProvider] = useState('caileme')
+      const [remote, setRemote] = useState(false)
+      const [model, setModel] = useState('')
+      const [tokens, setTokens] = useState('20000')
+      const maxMinutes = Math.max(0, Math.floor((room.expiresAt - Date.now()) / 60000))
+      const [minutes, setMinutes] = useState(() => String(Math.max(1, Math.min(30, maxMinutes))))
+      const [revokeFailed, setRevokeFailed] = useState(false)
+      const [result, setResult] = useState(undefined)
+      const [expiredUrl, setExpiredUrl] = useState('')
+      const share = result === undefined ? source.data?.share : result
+      const expired = share && expiredUrl === share.url
+      useEffect(() => {
+        if (!share) return
+        const timer = setTimeout(() => setExpiredUrl(share.url), Math.max(0, share.expiresAt - share.serverNow))
+        return () => clearTimeout(timer)
+      }, [share])
+      function explain(error) {
+        return t({
+          'caileme-token-needs-limits': 'cailemeChatLimits',
+          'caileme-token-invalid': 'cailemeChatBadKey',
+          'caileme-token-rejected': 'cailemeChatBadKey',
+          'caileme-model-denied': 'cailemeChatBadModel',
+          'magpie-model-denied': 'magpieChatModelGone',
+          'magpie-unavailable': 'magpieChatUnavailable',
+          'magpie-sharing-required': 'magpieChatSharing',
+          'magpie-strict-auth-required': 'magpieChatStrict',
+          'magpie-invalid-budget': 'magpieChatBudget',
+          'magpie-room-too-short': 'magpieChatShort',
+          'chat-no-lan': 'cailemeChatNoLan',
+          'model-invite-no-https': 'modelInviteHttps',
+          'chat-ended': 'cailemeChatEnded',
+          'room-changed': 'cailemeChatEnded',
+          'chat-quota-used': 'cailemeChatUsed',
+          'chat-already-open': 'cailemeChatExists',
+          'owner-required': 'cailemeChatOwner',
+        }[error?.code] || 'cailemeChatError')
+      }
+      if (result === undefined && !source.data) {
+        return source.error ? h(React.Fragment, null, h(Notice, { error: true }, explain(source.error)),
+          h(Button, { onClick: source.retry }, t('refresh'))) : h('small', { role: 'status' }, t('loading'))
+      }
+      return h(React.Fragment, null,
+        share && !expired ? h(React.Fragment, null,
+          h('div', { className: 'dn-qr-row', style: { flexWrap: 'wrap' } },
+            h('div', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, h('strong', null, share.model),
+              h('div', null, t('cailemeChatQuota') + ' ' + share.remaining.toLocaleString(), share.source === 'magpie' ? ' tokens' : ''),
+              h('small', null, t('cailemeChatExpiry') + ' ' + new Date(share.expiresAt).toLocaleString()),
+            ),
+            h('img', { className: 'dn-qr big', src: share.qr, alt: t(share.remote ? 'modelInviteCreate' : 'cailemeChatCreate') }),
+          ),
+          h(LinkRow, { url: share.url, title: t('cailemeChatLink'), t, copy }),
+          h(Button, { variant: 'danger', disabled: action.busy, onClick: () => void action.run(async () => {
+            const response = await post('/model-chat/stop', { roomId: room.id })
+            setRevokeFailed(response.revokeFailed)
+            setResult(null)
+          }, explain) }, t('cailemeChatStop')),
+        ) : h('form', { className: 'dn-form', onSubmit: (event) => {
+          event.preventDefault()
+          if (!model.trim()) return
+          const settings = provider === 'magpie'
+            ? { tokens: Number(tokens), minutes: Number(minutes) }
+            : { key: keyField.current.value.trim() }
+          void action.run(async () => {
+            const response = await post('/model-chat/open', { roomId: room.id, source: provider, remote, model: model.trim(), ...settings })
+            if (keyField.current) keyField.current.value = ''
+            setRevokeFailed(false)
+            setResult(response.share)
+          }, explain)
+        } },
+          expired ? h(Notice, null, t('cailemeChatLinkEnded')) : null,
+          revokeFailed ? h(Notice, { error: true }, t('magpieChatStopped')) : null,
+          h('label', null, t('modelChatSource'), h('select', {
+            className: 'dn-select', value: provider, disabled: action.busy,
+            onChange: (event) => { setProvider(event.target.value); setModel(''); action.clearError() },
+          }, h('option', { value: 'caileme' }, '采了么'), h('option', { value: 'magpie' }, 'Magpie'))),
+          h('label', { className: 'dn-check' }, h('input', {
+            type: 'checkbox', checked: remote, disabled: action.busy, onChange: (event) => setRemote(event.target.checked),
+          }), t('modelInviteRemote')),
+          provider === 'magpie' ? h(React.Fragment, null,
+            h('small', null, t('magpieChatHint')),
+            h(MagpieChatModels, { roomId: room.id, t, model, setModel, disabled: action.busy }),
+            h('label', null, t('magpieChatTokens'), h('input', {
+              className: 'dn-input', type: 'number', min: 1, max: 1000000000, required: true, value: tokens, disabled: action.busy,
+              onChange: (event) => setTokens(event.target.value),
+            })),
+            h('label', null, t('magpieChatMinutes'), h('input', {
+              className: 'dn-input', type: 'number', min: 1, max: Math.max(1, maxMinutes), required: true, value: minutes, disabled: action.busy,
+              onChange: (event) => setMinutes(event.target.value),
+            })),
+          ) : h(React.Fragment, null,
+            h('small', null, t('cailemeChatHint')),
+            h('a', { href: 'https://ai.caileme.top/console/token', target: '_blank', rel: 'noopener noreferrer' }, t('cailemeChatTokenPage')),
+            h('label', null, t('cailemeChatKey'), h('input', {
+              type: 'password', ref: keyField, className: 'dn-input', autoComplete: 'off', required: true, maxLength: 163, disabled: action.busy,
+            })),
+            h('label', null, t('cailemeChatModel'), h('input', {
+              className: 'dn-input', required: true, maxLength: 160, value: model, disabled: action.busy,
+              onChange: (event) => setModel(event.target.value),
+            })),
+          ),
+          provider === 'magpie' && !maxMinutes ? h(Notice, null, t('magpieChatShort')) : null,
+          h('button', { type: 'submit', className: 'dn-btn primary', disabled: action.busy || !model.trim() || provider === 'magpie' && !maxMinutes }, t(remote ? 'modelInviteCreate' : 'cailemeChatCreate')),
+        ),
+        action.error ? h(Notice, { error: true }, action.error) : null,
+      )
+    }
+
     function RoomSettings({ room, t, onCloseRoom, onError }) {
       const [confirm, setConfirm] = useState(false)
       const action = useAction()
@@ -3086,6 +3257,7 @@ window.__ModuleLoader__.load({
             h(Button, { variant: 'small naked', glyph: 'refresh', label: t('refresh'), onClick: () => { void inboxFeed.refresh(); void requests.refresh() } }),
           ) : room ? h('div', { className: 'dn-acts' },
             h(Button, { variant: 'primary', glyph: 'invite', 'data-action': 'invite', 'aria-haspopup': 'dialog', onClick: () => openSheet('invite', target) }, t('invite')),
+            h(Button, { variant: 'small', 'data-action': 'caileme-chat', 'aria-haspopup': 'dialog', onClick: () => openSheet('caileme-chat', target) }, t('cailemeChat')),
             h(Button, { glyph: 'more', label: t('settings'), 'data-action': 'room-settings', 'aria-haspopup': 'dialog', onClick: () => openSheet('settings', target) }),
           ) : null,
         ))
@@ -3110,7 +3282,7 @@ window.__ModuleLoader__.load({
         if (!sheet) return null
         const selected = sheet.target
         const active = !selected?.roomId || room?.id === selected.roomId
-        const cannotUseRoom = !active && ['invite', 'settings', 'attach', 'library-capture'].includes(sheet.type)
+        const cannotUseRoom = !active && ['invite', 'settings', 'caileme-chat', 'attach', 'library-capture'].includes(sheet.type)
         const failed = (error, fallback) => {
           if (selected?.roomId || sheet.type === 'open') void state.refresh()
           return operationError(error, t, inbox, t(fallback))
@@ -3142,6 +3314,10 @@ window.__ModuleLoader__.load({
                 await state.refresh()
               },
             }) : null
+            break
+          case 'caileme-chat':
+            title = t('cailemeChat')
+            body = active && room ? h(ModelChat, { room, t, copy }) : null
             break
           case 'settings':
             title = t('settings')
@@ -3367,6 +3543,68 @@ window.__ModuleLoader__.load({
           onClick: () => go({ sessionId }),
         }, h(Icon, { name: 'library', size: 16 }), h('span', { className: 'dn-native-action-label' }, label)),
         sourceNotice === sessionId ? h('span', { className: 'dn-native-status', role: 'status', title: t('sourceUnlocated') }, t('sourceUnlocated')) : null,
+      )
+    }
+
+    function SharedModelEntry({ sessionId, panelLocale }) {
+      const { t } = useLabels(panelLocale, PANEL_LABELS)
+      const action = useAction()
+      const [paste, setPaste] = useState(false)
+      const [link, setLink] = useState('')
+      const current = usePoll('/model-chat/selection?' + new URLSearchParams({ sessionId }), 1000)
+      const selected = current.data?.selection
+      const setSelected = (selection) => current.setData({ ok: true, selection })
+      useEffect(() => {
+        if (!selected) return
+        const timer = setTimeout(() => setSelected(null), Math.max(0, selected.expiresAt - Date.now()))
+        return () => clearTimeout(timer)
+      }, [selected])
+
+      function explain(error) {
+        return t({
+          'model-invite-invalid': 'modelInviteInvalid', 'model-invite-ended': 'modelInviteEnded',
+          'model-invite-claimed': 'modelInviteClaimed', 'model-session-unsupported': 'modelInviteUnsupported',
+        }[error?.code] || 'modelInviteUnavailable')
+      }
+
+      function claim(readLink) {
+        return action.run(async () => {
+          let url
+          try { url = (await readLink()).trim() } catch { setPaste(true); return }
+          if (!url.startsWith('https://')) { setPaste(true); return }
+          try {
+            const result = await post('/model-chat/claim', { sessionId, url })
+            setSelected(result)
+            setLink('')
+            setPaste(false)
+          } catch (error) {
+            if (error.code === 'model-invite-invalid') setPaste(true)
+            throw error
+          }
+        }, explain)
+      }
+
+      return h(React.Fragment, null,
+        h('button', {
+          type: 'button', className: 'dn-native-action', title: t('modelInviteUseHint'), disabled: action.busy,
+          onClick: () => void claim(() => navigator.clipboard.readText()),
+        }, t('modelInviteUse')),
+        paste ? h('form', { className: 'dn-native-collect-popover dn-form', onSubmit: (event) => { event.preventDefault(); void claim(() => link) } },
+          h('small', null, t('modelInviteUseHint')),
+          h('input', {
+            className: 'dn-input', type: 'url', required: true, value: link, placeholder: t('modelInvitePaste'), 'aria-label': t('modelInvitePaste'),
+            title: t('modelInviteUseHint'), onChange: (event) => setLink(event.target.value), autoComplete: 'off',
+          }),
+          h('button', { type: 'submit', className: 'dn-native-action', disabled: action.busy }, t('modelInviteUse')),
+        ) : null,
+        selected ? h(React.Fragment, null,
+          h('span', { className: 'dn-native-status', role: 'status' }, t('modelInviteSelected') + ' ' + selected.model),
+          h('button', { type: 'button', className: 'dn-native-action', disabled: action.busy, onClick: () => void action.run(async () => {
+            await post('/model-chat/restore', { sessionId })
+            setSelected(null)
+          }, explain) }, t('modelInviteRestore')),
+        ) : null,
+        action.error ? h('span', { className: 'dn-native-status', role: 'alert' }, action.error) : null,
       )
     }
 
@@ -3617,12 +3855,14 @@ window.__ModuleLoader__.load({
             }) : null)
         })
         const headerUtilities = 'conversation.session.header.utilities'
-        ctx.slots.inject(headerUtilities, () =>
-          ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-share', order: 8 },
+        ctx.slots.inject(headerUtilities, function* () {
+          yield ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-use-model', order: 7 },
+            ({ sessionId }) => sessionId ? h(SharedModelEntry, { key: sessionId, sessionId, panelLocale }) : null)
+          yield ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-share', order: 8 },
             ({ sessionId }) => sessionId ? h(ConversationShareEntry, { key: sessionId, sessionId, libraryLocale, panelLocale, inboxLocale,
               updated: libraryBridge.updated,
-            }) : null),
-        )
+            }) : null)
+        })
         const fileActions = 'deliverables.file.actions'
         ctx.slots.inject(fileActions, () => ctx.slots.register({ name: fileActions, id: 'dsh-nearby-save-file', order: 60 },
           ({ actionUrl, sessionId, available, pending }) => {

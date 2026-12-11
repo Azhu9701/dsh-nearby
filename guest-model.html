@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>邻座模型邀请</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.65 system-ui, sans-serif; }
+    main { max-width: 480px; margin: 10vh auto; padding: 0 20px; }
+    button, input { font: inherit; padding: 8px 12px; border-radius: 8px; }
+    input { width: 100%; box-sizing: border-box; margin-top: 10px; }
+    a { margin-left: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>邻座模型邀请</h1>
+    <p>复制链接后，到 DeepSeek Harness 当前会话点「使用分享模型」。</p>
+    <button id="copy" type="button">复制邀请链接</button>
+    <a href="dsh://open">打开 DeepSeek Harness</a>
+    <input id="link" type="text" readonly hidden aria-label="邀请链接">
+    <p id="status" role="status"></p>
+  </main>
+  <script>
+    const link = document.getElementById('link')
+    const copy = document.getElementById('copy')
+    const status = document.getElementById('status')
+    if (!/^#[a-f0-9]{48}$/.test(location.hash)) {
+      copy.disabled = true
+      status.textContent = '邀请链接不完整，请向房主索取完整链接。'
+    }
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(location.href)
+        status.textContent = '已复制。现在可在当前会话点击「使用分享模型」。'
+      } catch {
+        link.value = location.href
+        link.hidden = false
+        link.select()
+      }
+    })
+  </script>
+</body>
+</html>

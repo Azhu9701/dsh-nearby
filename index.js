@@ -24,10 +24,13 @@ import { createLibraryStore } from './library-store.js'
 import { createLibrarySessions } from './library-sessions.js'
 import { createLibraryCollector } from './library-collector.js'
 import { createLibraryRoutes } from './library-api.js'
+import { createModelChat } from './model-chat.js'
+import { INVITE_PATH, claimModelInvite, createRemoteModelReceiver, inviteAddress } from './remote-model.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const requireCjs = createRequire(import.meta.url)
 const qrcode = requireCjs('./vendor/qrcode.cjs')
+const modelChat = createModelChat()
 
 const DSH_DIR = join(homedir(), '.dsh')
 const ROOT = join(DSH_DIR, 'storages', 'dsh_nearby')
@@ -54,6 +57,8 @@ let room = null
 const CLOSE_GRACE_MS = 60_000
 const closing = new Set()
 let guestHtmlCache = null
+let chatHtmlCache = null
+let inviteHtmlCache = null
 
 /* 局域网自动发现：同一 Wi-Fi 下开着邻座的实例互相广播存在 */
 const DISCOVERY_PORT = 53981
@@ -624,6 +629,7 @@ async function closeRoom(reason, { immediate = false } = {}) {
   if (r.timer) clearTimeout(r.timer)
   stopRelay(r)
   r.transfer.abort()
+  void stopModelChat(r).catch(() => {})
   const uploads = [...r.uploads.values()]
   r.uploads.clear()
   void Promise.allSettled(uploads.map((upload) => fsp.rm(upload.tmp, { force: true })))
@@ -970,6 +976,7 @@ function stopRelay(r) {
   const st = r?.relay
   if (!st) return
   r.relay = null
+  if (r.modelChat?.invite) void stopModelChat(r).catch(() => {})
   r.urls = r.urls.filter(({ iface }) => iface !== 'relay' && iface !== 'tunnel')
   r.joinUrl = r.urls[0]?.url || ''
   r.qrCache = null
@@ -2142,9 +2149,138 @@ function sendGuestClosed(res) {
   sendJson(res, 410, { ok: false, error: 'closed', message: '房间已关闭' })
 }
 
+async function stopModelChat(r) {
+  const share = r.modelChat
+  if (!share) return
+  r.modelChat = null
+  clearTimeout(share.timer)
+  share.controller.abort()
+  share.key = ''
+  await modelChat.revoke(share)
+}
+
+async function handleRemoteModel(r, req, res, url) {
+  const path = url.pathname.slice(INVITE_PATH.length)
+  const share = r.modelChat
+  const publicHost = r.relay?.state === 'up' && r.relay.url?.startsWith('https://') ? new URL(r.relay.url).host : ''
+  // The HTTPS tunnel connects to the room on IPv4 loopback. A LAN client
+  // cannot turn its plain HTTP socket into a remote invite by setting Host.
+  if (room !== r || !publicHost || req.headers.host !== publicHost || req.socket.localAddress !== '127.0.0.1' ||
+      req.socket.remoteAddress !== '127.0.0.1') {
+    return sendJson(res, 410, { error: { message: 'model-invite-ended' } })
+  }
+  if (path === '' && req.method === 'GET') {
+    if (!inviteHtmlCache) inviteHtmlCache = await fsp.readFile(join(HERE, 'guest-model.html'), 'utf8')
+    return sendHtml(res, inviteHtmlCache)
+  }
+  if (path === '/v1/status' && req.method === 'GET') {
+    if (!share?.claim || req.headers.authorization !== `Bearer ${share.claim.key}`) {
+      return sendJson(res, 401, { error: { message: 'model-invite-ended' } })
+    }
+    try {
+      const status = await modelChat.refresh(share)
+      return sendJson(res, 200, { remaining: status.remaining })
+    } catch (error) {
+      if (error.code === 'chat-quota-used') return sendJson(res, 402, { remaining: 0 })
+      if (['chat-ended', 'magpie-key-ended', 'caileme-token-rejected', 'caileme-model-denied'].includes(error.code)) {
+        return sendJson(res, 410, { error: { message: 'model-invite-ended' } })
+      }
+      return sendJson(res, error.status || 502, { error: { message: 'model-invite-unreachable' } })
+    }
+  }
+  if (req.method !== 'POST' || !['/claim', '/v1/chat/completions'].includes(path)) {
+    return sendJson(res, 404, { error: { message: 'not-found' } })
+  }
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
+    return sendJson(res, 415, { error: { message: 'json-required' } })
+  }
+  const claim = path === '/claim'
+  if (!claim && (!share?.claim || req.headers.authorization !== `Bearer ${share.claim.key}`)) {
+    return sendJson(res, 401, { error: { message: 'model-invite-ended' } })
+  }
+  const disconnect = new AbortController()
+  const onClose = () => disconnect.abort()
+  res.once('close', onClose)
+  try {
+    let input
+    try { input = await readJsonBody(req, claim ? 4096 : 2 * 1024 * 1024) } catch {
+      return sendJson(res, 400, { error: { message: 'bad-request' } })
+    }
+    if (room !== r || r.modelChat !== share || r.relay?.state !== 'up' || new URL(r.relay.url).host !== publicHost) {
+      return sendJson(res, 410, { error: { message: 'model-invite-ended' } })
+    }
+    if (claim) return sendJson(res, 200, claimModelInvite(share, input?.ticket, input?.claimant))
+    await modelChat.relay(share, input, disconnect.signal, async ({ body, contentType }, signal) => {
+      const type = contentType?.split(';', 1)[0]
+      if (!body || !['text/event-stream', 'application/json'].includes(type)) {
+        body?.destroy()
+        throw shareError('chat-upstream-format', 502)
+      }
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+      await pipeline(body, res, { signal })
+    })
+  } catch (error) {
+    if (res.headersSent) res.destroy()
+    else sendJson(res, error.status || 502, { error: { message: error.status ? error.code : 'model-invite-unreachable' } })
+  } finally {
+    res.off('close', onClose)
+  }
+}
+
+async function handleGuestChat(r, req, res, seg) {
+  const action = seg[1]
+  const localAddress = req.socket.localAddress?.replace(/^::ffff:/, '')
+  const local = r.urls.some(({ url, ip, local, iface }) => !local && !['relay', 'tunnel'].includes(iface) &&
+    ip === localAddress && new URL(url).host === req.headers.host)
+  if (!local || !isPrivateAddress(req.socket.remoteAddress)) {
+    if (seg.length === 1 && req.method === 'GET') {
+      return sendHtml(res, '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width,initial-scale=1"><title>邻座聊天</title>' +
+        '<h1>请连接房主所在的 Wi‑Fi</h1><p>连接后，重新扫描房主的聊天二维码。</p></html>')
+    }
+    return sendJson(res, 403, { ok: false, error: 'chat-local-only' })
+  }
+  if (seg.length === 1 && req.method === 'GET') {
+    if (!chatHtmlCache) chatHtmlCache = await fsp.readFile(join(HERE, 'guest-chat.html'), 'utf8')
+    return sendHtml(res, chatHtmlCache)
+  }
+  if (seg.length !== 2 || !['state', 'send'].includes(action)) return sendJson(res, 404, { ok: false, error: 'not-found' })
+  if (room !== r || r.expiresAt <= Date.now()) return sendGuestClosed(res)
+  const share = r.modelChat
+  if (!share || req.headers['x-nextseat-chat'] !== share.ticket) return sendJson(res, 410, { ok: false, error: 'chat-ended' })
+  try {
+    if (action === 'state' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, serverNow: Date.now(), ...modelChat.status(share) })
+    }
+    if (action !== 'send' || req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
+      return sendJson(res, 415, { ok: false, error: 'json-required' })
+    }
+    const disconnect = new AbortController()
+    const onClose = () => disconnect.abort()
+    res.once('close', onClose)
+    try {
+      let input
+      try {
+        input = await readJsonBody(req, 128 * 1024)
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'chat-invalid-message' })
+      }
+      if (disconnect.signal.aborted) return
+      sendJson(res, 200, { ok: true, ...await modelChat.send(share, input, disconnect.signal) })
+    } finally {
+      res.off('close', onClose)
+    }
+  } catch (error) {
+    sendJson(res, error.status || 500, { ok: false, error: error.status ? error.code : 'server-error' })
+  }
+}
+
 async function handleGuest(r, req, res) {
   const u = new URL(req.url || '/', 'http://localhost')
   const seg = u.pathname.split('/').filter(Boolean)
+
+  if (seg[0] === INVITE_PATH.slice(1)) return handleRemoteModel(r, req, res, u)
 
   const remoteOk = room === r && ['up', 'starting'].includes(r.relay?.state)
   if (!remoteOk && !isPrivateAddress(req.socket.remoteAddress)) {
@@ -2161,6 +2297,8 @@ async function handleGuest(r, req, res) {
     res.end()
     return
   }
+
+  if (seg[0] === 'chat') return handleGuestChat(r, req, res, seg)
 
   if (req.method === 'GET' && seg[0] === 'r' && seg.length === 2) {
     if (room !== r || seg[1] !== r.code) return sendClosedPage(res)
@@ -2584,6 +2722,77 @@ async function hostState(req, res) {
     root: ROOT,
     maxFileBytes: null,
   })
+}
+
+function modelChatInvite(r) {
+  if (!r.modelChat || r.modelChat.expiresAt <= Date.now()) return null
+  const { url, qr, invite } = r.modelChat
+  return { ...modelChat.status(r.modelChat), serverNow: Date.now(), url, qr, remote: Boolean(invite) }
+}
+
+async function hostModelChatState(req, res) {
+  const roomId = new URL(req.url, 'http://localhost').searchParams.get('roomId')
+  const r = currentHostRoom(res, roomId)
+  if (r) sendJson(res, 200, { ok: true, share: modelChatInvite(r) })
+}
+
+async function hostMagpieModels(req, res) {
+  const roomId = new URL(req.url, 'http://localhost').searchParams.get('roomId')
+  const r = currentHostRoom(res, roomId)
+  if (r) sendJson(res, 200, { ok: true, models: await modelChat.models(r.transfer.signal) })
+}
+
+async function hostOpenModelChat(req, res) {
+  const { roomId, source, key, model, tokens, minutes, remote } = await readMobileBody(req, 4096)
+  const r = currentHostRoom(res, roomId ?? null)
+  if (!r) return
+  const local = r.urls.find(({ iface, local }) => !local && !['relay', 'tunnel'].includes(iface))
+  if (!remote && !local) throw shareError('chat-no-lan', 409)
+  if (r.chatPreparing || modelChatInvite(r)) throw shareError('chat-already-open', 409)
+  r.chatPreparing = true
+  let share
+  try {
+    await stopModelChat(r).catch(() => {})
+    let origin
+    if (remote) {
+      if ((!r.relay || ['idle', 'failed', 'closed'].includes(r.relay.state)) && relayConfig().kind !== 'ssh') await startRelay(r)
+      if (room !== r) throw shareError('room-changed', 409)
+      try {
+        if (r.relay?.state !== 'up') throw Error()
+        origin = inviteAddress(r.relay.url, true)
+      } catch { throw shareError('model-invite-no-https', 409) }
+    }
+    share = await modelChat.create({ source, key, model, tokens, minutes, roomExpiresAt: r.expiresAt, signal: r.transfer.signal })
+    if (room !== r) throw shareError('room-changed', 409)
+    modelChat.status(share)
+    const url = remote ? new URL(INVITE_PATH, origin) : new URL('/chat', local.url)
+    if (remote) {
+      if (r.relay?.state !== 'up' || r.relay.url !== url.origin) throw shareError('model-invite-no-https', 409)
+      share.invite = randomBytes(24).toString('hex')
+    }
+    url.hash = share.invite || share.ticket
+    share.url = url.toString()
+    share.qr = qrDataUrl(share.url)
+    r.modelChat = share
+    share.timer = setTimeout(() => void stopModelChat(r).catch(() => {}), share.expiresAt - Date.now())
+    share.timer.unref?.()
+    sendJson(res, 200, { ok: true, share: modelChatInvite(r) })
+  } catch (error) {
+    if (share && r.modelChat !== share) await modelChat.revoke(share).catch(() => {})
+    throw error
+  } finally {
+    r.chatPreparing = false
+  }
+}
+
+async function hostStopModelChat(req, res) {
+  const { roomId } = await readMobileBody(req, 4096)
+  const r = currentHostRoom(res, roomId ?? null)
+  if (!r) return
+  if (r.chatPreparing) throw shareError('chat-busy', 409)
+  let revokeFailed = false
+  try { await stopModelChat(r) } catch { revokeFailed = true }
+  sendJson(res, 200, { ok: true, revokeFailed })
 }
 
 async function hostQr(req, res, mobile = false) {
@@ -4157,6 +4366,34 @@ export function apply(ctx) {
   }
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/item', 'GET', hostItem, false))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/room-relay', 'POST', hostSetRelay, false))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat', 'GET', hostModelChatState, false, false, true))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/magpie-models', 'GET', hostMagpieModels, false, false, true))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/open', 'POST', hostOpenModelChat, false, false, true))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/stop', 'POST', hostStopModelChat, false, false, true))
+  const receiver = createRemoteModelReceiver(ctx)
+  ctx.effect(() => () => receiver.dispose())
+  ctx.on('llm-pi-ai/request-headers', (request, _headers, next) => {
+    receiver.assertRoute(request)
+    return next()
+  })
+  ctx.on('agent/turn-stopping', ({ agent }) => receiver.check(agent.id))
+  ctx.on('agent/error', ({ agent }) => { void receiver.check(agent.id) })
+  ctx.inject(['credentials', 'sessionController'], (services) => {
+    void receiver.recover(services.credentials, services.sessionController)
+  })
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/selection', 'GET', (req, res) => {
+    const sessionId = new URL(req.url, 'http://localhost').searchParams.get('sessionId')
+    sendJson(res, 200, { ok: true, selection: receiver.status(sessionId) })
+  }, false, false, true))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/claim', 'POST', async (req, res) => {
+    const { sessionId, url } = await readMobileBody(req, 4096)
+    sendJson(res, 200, { ok: true, ...await receiver.claim(sessionId, url) })
+  }, false, false, true))
+  ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/model-chat/restore', 'POST', async (req, res) => {
+    const { sessionId } = await readMobileBody(req, 4096)
+    await receiver.restore(sessionId)
+    sendJson(res, 200, { ok: true })
+  }, false, false, true))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/install-requests', 'GET', listInstallRequests, false))
   ctx.effect(() => scopedRoute(ctx, '/dsh-nearby/api/install-requests/decision', 'POST', hostDecideInstall, false))
   for (const [route, method, handler, raw] of remoteInboxRoutes) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile as execFileCallback } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -225,6 +225,99 @@ test('uses the authenticated DSH request for opening rooms and sharing', async (
   assert.equal((await host.desktop('remote-inbox')).status, 200)
   await expectJson(host.mobile('close', { hostId: idle.hostId, roomId: room.id }))
   assert.equal((await expectJson(host.desktop('state'))).room, null)
+})
+
+test('serves a Caileme chat QR with owner-only setup and enforces quota and room lifetime', async (t) => {
+  const fixtureKey = 'sk-fixture-only-12345678'
+  const bannedModel = 'another-model'
+  const quota = {
+    object: 'token_usage', unlimited_quota: false, total_available: 2500,
+    expires_at: Math.floor(Date.now() / 1000) + 120, model_limits_enabled: true, model_limits: { 'fixture-chat': true },
+  }
+  const calls = []
+  const realFetch = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (new URL(url).origin !== 'https://ai.caileme.top') return realFetch(url, options)
+    assert.equal(options.headers.authorization, `Bearer ${fixtureKey}`)
+    assert.equal(options.redirect, 'error')
+    if (new URL(url).pathname === '/api/usage/token/') return Response.json({ data: quota })
+    assert.equal(new URL(url).pathname, '/v1/chat/completions')
+    calls.push(JSON.parse(options.body))
+    return Response.json({ choices: [{ message: { content: 'Hello from the fixture.' } }] })
+  })
+  const host = await startHost(t, await fixtureDirectory(t))
+  host.authenticate('carrier')
+  const mock = t.mock.method(os, 'networkInterfaces', () => ({
+    en0: [{ address: '127.0.0.1', family: 'IPv4', internal: false }],
+  }))
+  syncBuiltinESMExports()
+  let room
+  try {
+    const opened = await expectJson(host.desktop('open', {}))
+    room = opened.room
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  const input = { roomId: room.id, key: fixtureKey, model: 'fixture-chat' }
+  assert.equal((await host.desktop('model-chat/open', input, { cookie: '' })).status, 401)
+  assert.equal((await expectJson(host.desktop('model-chat/open', input, { cookie: 'fixture-share' }), 403)).error, 'owner-required')
+  assert.equal((await expectJson(host.desktop('model-chat/open', { ...input, model: bannedModel }), 400)).error, 'caileme-model-denied')
+  quota.unlimited_quota = true
+  assert.equal((await expectJson(host.desktop('model-chat/open', input), 400)).error, 'caileme-token-needs-limits')
+  quota.unlimited_quota = false
+  const savedExpiry = quota.expires_at
+  quota.expires_at = 0
+  assert.equal((await expectJson(host.desktop('model-chat/open', input), 400)).error, 'caileme-token-needs-limits')
+  quota.expires_at = savedExpiry
+  const { share } = await expectJson(host.desktop('model-chat/open', input))
+  assert.ok(!JSON.stringify(share).includes(fixtureKey))
+  assert.match(share.qr, /^data:image\/svg\+xml/)
+  assert.equal(share.expiresAt, quota.expires_at * 1000)
+  const link = new URL(share.url)
+  assert.equal(link.pathname, '/chat')
+  assert.match(link.hash, /^#[a-f0-9]{48}$/)
+  assert.equal(link.search, '')
+  function browser(path, ticket, body) {
+    return new Promise((resolve, reject) => {
+      const request = httpRequest({
+        hostname: link.hostname, port: link.port, path, method: body ? 'POST' : 'GET',
+        headers: { host: link.host, 'x-nextseat-chat': ticket, 'content-type': 'application/json' },
+      }, async (response) => {
+        try {
+          const buffers = []
+          for await (const chunk of response) buffers.push(chunk)
+          resolve(new Response(Buffer.concat(buffers), { status: response.statusCode, headers: response.headers }))
+        } catch (error) { reject(error) }
+      })
+      request.once('error', reject)
+      request.end(body && JSON.stringify(body))
+    })
+  }
+  const page = await browser('/chat', '')
+  assert.equal(page.status, 200)
+  assert.match(await page.text(), /<textarea/)
+  assert.equal((await browser('/chat/state', new URL(room.joinUrl).searchParams.get('k'))).status, 410)
+  const ticket = link.hash.slice(1)
+  assert.equal((await expectJson(browser('/chat/state', ticket))).remaining, 2500)
+  assert.equal((await expectJson(browser('/chat/send', ticket, { messages: [{ role: 'system', content: 'Hi' }] }), 400)).error, 'chat-invalid-message')
+  const message = { messages: [{ role: 'user', content: 'Hi' }], model: bannedModel }
+  assert.equal((await expectJson(browser('/chat/send', ticket, message))).reply, 'Hello from the fixture.')
+  assert.equal(calls[0].model, 'fixture-chat')
+  quota.total_available = 0
+  assert.equal((await expectJson(browser('/chat/send', ticket, message), 402)).error, 'chat-quota-used')
+  assert.equal(calls.length, 1)
+  quota.total_available = 1000
+  assert.equal((await expectJson(browser('/chat/send', ticket, message), 402)).error, 'chat-quota-used')
+  await expectJson(host.desktop('model-chat/stop', { roomId: room.id }))
+  assert.equal((await browser('/chat/state', ticket)).status, 410)
+  quota.expires_at = savedExpiry
+  const reopened = await expectJson(host.desktop('model-chat/open', input))
+  const reopenedTicket = new URL(reopened.share.url).hash.slice(1)
+  quota.expires_at = Math.floor(Date.now() / 1000) - 1
+  assert.equal((await expectJson(browser('/chat/send', reopenedTicket, message), 410)).error, 'chat-ended')
+  await expectJson(host.desktop('close', { roomId: room.id }))
+  assert.equal((await browser('/chat/state', reopenedTicket)).status, 410)
 })
 
 test('keeps desktop drafts and private shares bound to their destination', async (t) => {
