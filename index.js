@@ -39,6 +39,8 @@ const MAX_GUEST_FILE_BYTES = 2 * 1024 ** 3
 const MAX_ARCHIVE_BYTES = 2 * 1024 ** 3
 const MAX_RELAY_REQUEST_BYTES = 95 * 1024 ** 2
 const CHUNK_BYTES = 32 * 1024 ** 2
+// App 的 fetchOut 整条请求上限 2 MiB；base64 膨胀 4/3，切片取 1.25 MiB 原始字节
+const MAX_JSON_CHUNK_BYTES = 1280 * 1024
 const FILE_BUFFER_BYTES = 256 * 1024
 const MAX_ITEMS = 300
 const MAX_GUESTS = 200
@@ -2424,10 +2426,12 @@ async function handleGuest(r, req, res) {
       return
     }
     const id = randomBytes(8).toString('hex')
+    const encoding = body?.encoding === 'base64' ? 'base64' : 'raw'
     const clean = safeName(body.name || 'file')
     const tmp = join(r.dir, 'files', `${id}-${clean}.part`)
     r.uploads.set(id, {
       id,
+      encoding,
       name: clean,
       size,
       received: 0,
@@ -2438,7 +2442,7 @@ async function handleGuest(r, req, res) {
       from: g.name,
       at: now,
     })
-    sendJson(res, 200, { ok: true, uploadId: id, chunkSize: CHUNK_BYTES })
+    sendJson(res, 200, { ok: true, uploadId: id, encoding, chunkSize: encoding === 'base64' ? MAX_JSON_CHUNK_BYTES : CHUNK_BYTES })
     return
   }
 
@@ -2450,6 +2454,42 @@ async function handleGuest(r, req, res) {
     }
     if (up.pending || Number(u.searchParams.get('i')) !== up.chunks) {
       sendJson(res, 409, { ok: false, error: '分片顺序不对' })
+      return
+    }
+    if (up.encoding === 'base64' || /^application\/json/i.test(req.headers['content-type'] || '')) {
+      let body
+      try {
+        body = await readJsonBody(req, MAX_JSON_CHUNK_BYTES + 64 * 1024)
+      } catch {
+        sendJson(res, 400, { ok: false, error: '这一片读不出来' })
+        return
+      }
+      const data = typeof body?.data === 'string' ? body.data : ''
+      const buf = data ? Buffer.from(data, 'base64') : null
+      if (!buf || !buf.length) {
+        sendJson(res, 400, { ok: false, error: '这一片是空的' })
+        return
+      }
+      if (buf.length > CHUNK_BYTES || up.received + buf.length > up.size) {
+        sendJson(res, 413, { ok: false, error: '这一片太大' })
+        return
+      }
+      up.pending = true
+      try {
+        await fsp.appendFile(up.tmp, buf)
+      } catch (error) {
+        r.uploads.delete(up.id)
+        await fsp.rm(up.tmp, { force: true }).catch(() => {})
+        if (isDiskFull(error)) return sendJson(res, 507, { ok: false, error: '电脑磁盘空间不足' })
+        return sendJson(res, 500, { ok: false, error: '这一片没存上，请重新发送文件' })
+      } finally {
+        up.pending = false
+      }
+      up.hash.update(buf)
+      up.received += buf.length
+      up.chunks += 1
+      up.at = Date.now()
+      sendJson(res, 200, { ok: true, received: up.received, chunks: up.chunks })
       return
     }
     const declared = Number(req.headers['content-length'] || 0)
@@ -2751,10 +2791,10 @@ async function hostCailemeLoginState(req, res) {
 }
 
 async function hostCailemeLogin(req, res) {
-  const { roomId, budget } = await readMobileBody(req, 4096)
+  const { roomId, budget, restart } = await readMobileBody(req, 4096)
   const r = currentHostRoom(res, roomId ?? null)
   if (!r) return
-  await startCailemeLogin(r, budget)
+  await startCailemeLogin(r, budget, { restart: restart === true })
   if (room !== r) throw shareError('room-changed', 409)
   sendJson(res, 200, { ok: true, login: cailemeLoginView(r) })
 }

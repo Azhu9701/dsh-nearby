@@ -2,18 +2,21 @@ import { randomBytes } from 'node:crypto'
 import { discover, loginWithLoopback } from './vendor/siwna.mjs'
 
 const ORIGIN = 'https://ai.caileme.top'
+const LOGIN_TIMEOUT = 120000
 
-export function startCailemeLogin(room, budget, { fetcher = globalThis.fetch } = {}) {
+export function startCailemeLogin(room, budget, { fetcher = globalThis.fetch, restart = false } = {}) {
   if (!Number.isInteger(budget) || budget < 1 || budget > 100000) {
     throw Object.assign(new Error('caileme-invalid-budget'), { code: 'caileme-invalid-budget', status: 400 })
   }
-  if (room.cailemeLogin?.status === 'waiting') return room.cailemeLogin.ready
-  const signal = room.transfer.signal
-  const login = { status: 'waiting' }
+  if (room.cailemeLogin?.status === 'waiting' && !restart) return room.cailemeLogin.ready
+  room.cailemeLogin?.controller.abort()
+  const controller = new AbortController()
+  const signal = AbortSignal.any([room.transfer.signal, controller.signal])
+  const login = { status: 'waiting', controller }
   room.cailemeLogin = login
-  const fetchImpl = (url, options) => {
+  const fetchImpl = (url, options = {}) => {
     if (new URL(url).origin !== ORIGIN) throw new Error('Unexpected Caileme endpoint')
-    return fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) })
+    return fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10000), ...(options.signal ? [options.signal] : [])]) })
   }
   let setReady
   login.ready = new Promise((resolve) => { setReady = resolve })
@@ -27,8 +30,8 @@ export function startCailemeLogin(room, budget, { fetcher = globalThis.fetch } =
       }
       signal.throwIfAborted()
       const grant = await loginWithLoopback(settings, {
-        appName: `邻座 NextSeat ${randomBytes(4).toString('hex')}`, defaultQuota: budget, expiresInDays: 1, timeoutMs: 120000, fetchImpl,
-        onAuthorizeUrl(url) { login.url = url; setReady() },
+        appName: `邻座 NextSeat ${randomBytes(4).toString('hex')}`, defaultQuota: budget, expiresInDays: 1, timeoutMs: LOGIN_TIMEOUT, fetchImpl, signal,
+        onAuthorizeUrl(url) { login.url = url; login.expiresAt = Date.now() + LOGIN_TIMEOUT; setReady() },
       })
       signal.throwIfAborted()
       if (grant.api_base !== ORIGIN + '/v1' || typeof grant.api_key !== 'string' ||
@@ -43,7 +46,8 @@ export function startCailemeLogin(room, budget, { fetcher = globalThis.fetch } =
       signal.throwIfAborted()
       Object.assign(login, { status: 'ready', key: grant.api_key, models })
     } catch (error) {
-      login.status = error?.code === 'timeout' ? 'expired' : 'failed'
+      login.status = ({ timeout: 'expired', cancelled: 'cancelled', exchange_failed: 'exchange-failed' })[error?.code]
+        || (error?.status ? 'exchange-failed' : 'failed')
     } finally {
       delete login.url
       setReady()
@@ -55,6 +59,6 @@ export function startCailemeLogin(room, budget, { fetcher = globalThis.fetch } =
 export function cailemeLoginView(room) {
   const login = room.cailemeLogin
   if (!login) return { status: 'idle' }
-  const { status, url, models } = login
-  return { status, url, models }
+  const { status, url, models, expiresAt } = login
+  return { status, url, models, ...(status === 'waiting' && expiresAt ? { expiresAt } : {}) }
 }

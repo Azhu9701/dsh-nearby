@@ -59,13 +59,13 @@
   "license": "MIT",
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.0-rc.1"
+    "dsh": ">=0.2.0-rc.1 <0.4.0-0"
   },
   "dependencies": {
     "yauzl": "3.4.0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.0-rc.1 <0.3.0-0"
+    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.0-rc.1 <0.4.0-0"
   },
   "scripts": {
     "check": "node --check index.js && node --check archive.js && node --check remote-inbox.js && node --check library-store.js && node --check library-sessions.js && node --check library-collector.js && node --check library-api.js && node --check model-chat.js && node --check caileme-login.js && node --check vendor/siwna.mjs && node --check magpie-chat.js && node --check remote-model.js && node --check client.js && node --check extensions/nextseat/app.js",

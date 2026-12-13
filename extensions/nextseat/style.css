@@ -247,6 +247,8 @@ ul, ol { list-style: none; padding: 0; margin: 0; }
 .draft-attachments span { overflow-wrap: anywhere; }
 .draft-attachments button { border: 0; background: transparent; min-width: 44px; padding: 4px 6px; color: var(--muted); }
 progress { width: 100%; accent-color: var(--accent); }
+#room-view-browser { display: inline-flex; align-items: center; min-height: 28px; }
+
 .sr-only {
   position: absolute;
   width: 1px;

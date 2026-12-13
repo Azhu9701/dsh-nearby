@@ -97,6 +97,10 @@
       padding-right: max(var(--gutter), env(safe-area-inset-right));
     }
     .room-header { flex: none; padding-top: 25px; padding-bottom: 19px; border-bottom: 1px solid var(--line); }
+    .app-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .app-bar-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--wash); color: var(--soft); cursor: pointer; }
+    .app-bar-btn:disabled { opacity: .5; cursor: default; }
+    .app-bar-title { color: var(--quiet); font-size: 12px; font-weight: 650; letter-spacing: .02em; }
     .header-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     h1 { font: 650 clamp(27px, 4vw, 38px)/1.22 var(--display); overflow-wrap: anywhere; }
     .room-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-top: 9px; color: var(--soft); font-size: 12px; }
@@ -259,6 +263,12 @@
 
   <main class="room" id="room">
     <header class="room-header">
+      <nav class="app-bar" aria-label="房间导航">
+        <button type="button" id="leave-room" class="app-bar-btn" aria-label="退出房间">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+        <span class="app-bar-title" id="join-state">正在接入…</span>
+      </nav>
       <div class="header-line">
         <h1 id="room-title">邻座房间</h1>
         <button type="button" id="edit-name" class="btn small" aria-label="更改访客昵称" title="更改访客昵称" aria-haspopup="dialog" disabled>
@@ -483,6 +493,21 @@
         toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 2800);
       }
 
+      function leaveRoom() {
+        if (closed) return;
+        closed = true;
+        joined = false;
+        roomRequests.abort();
+        clearInterval(pollTimer);
+        clearInterval(tickTimer);
+        updateControls();
+        $('join-state').textContent = '已退出房间';
+        $('leave-room').disabled = true;
+        $('compose-area').hidden = true;
+        toast('已退出房间，可以关闭这个页面。');
+      }
+      $('leave-room').addEventListener('click', leaveRoom);
+
       function showClosed(invalid = false) {
         if (closed) return;
         closed = true;
@@ -528,6 +553,7 @@
         document.title = title + ' · 邻座';
         $('room-host').textContent = room.hostName ? '房主 ' + room.hostName : '';
         $('room-host').hidden = !room.hostName;
+        $('join-state').textContent = '已接入房间';
         $('room-code').textContent = '房间码 ' + (room.code || code);
         $('room-online').textContent = (Number(room.online) || 0) + ' 人在线';
         $('room-meta').hidden = false;

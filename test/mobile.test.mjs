@@ -1228,3 +1228,42 @@ test('streams attachments above the native picker limit through the browser inbo
   assert.equal(response.status, 200)
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes)
 })
+
+
+test('accepts base64 chunk uploads from the app bridge', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const host = await startHost(t, directory)
+  const { room } = await expectJson(host.desktop('open', { name: 'Bridge upload' }))
+  const token = new URL(room.joinUrl).searchParams.get('k')
+  const guestUrl = (action, params = {}) => {
+    const url = new URL(`/api/room/${room.code}/${action}`, room.joinUrl)
+    url.hostname = '127.0.0.1'
+    url.search = new URLSearchParams({ k: token, g: 'g-bridge', n: '手机访客', ...params })
+    return url
+  }
+  const body = Buffer.concat([Buffer.from('桥上传的分片内容。'), randomBytes(300 * 1024)])
+  const json = (url, payload) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+
+  const init = await expectJson(json(guestUrl('upload-init'), { name: 'bridge.bin', size: body.length, encoding: 'base64' }))
+  assert.ok(init.uploadId)
+  assert.equal(init.encoding, 'base64')
+
+  const chunk = 128 * 1024
+  for (let index = 0, offset = 0; offset < body.length; index += 1, offset += chunk) {
+    const piece = body.subarray(offset, Math.min(offset + chunk, body.length))
+    const chunkUrl = guestUrl('upload-chunk', { up: init.uploadId, i: String(index) })
+    const chunkRes = await json(chunkUrl, { up: init.uploadId, i: index, data: piece.toString('base64') })
+    const chunkBody = await chunkRes.json().catch(() => null)
+    assert.equal(chunkRes.status, 200, 'CHUNK ' + index + ' ' + chunkUrl.href + ' ' + JSON.stringify(chunkBody))
+    assert.equal(chunkBody.chunks, index + 1)
+  }
+
+  const { createHash } = await import('node:crypto')
+  const done = await expectJson(json(guestUrl('upload-finish', { up: init.uploadId }), { up: init.uploadId }))
+  assert.equal(done.item.size, body.length)
+  const download = await fetch(guestUrl('download/' + done.item.id))
+  assert.equal(download.status, 200)
+  const saved = Buffer.from(await download.arrayBuffer())
+  assert.deepEqual(saved, body)
+  assert.equal(done.item.sha256, createHash('sha256').update(saved).digest('hex').slice(0, 16))
+})

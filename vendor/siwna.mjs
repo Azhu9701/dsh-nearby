@@ -128,6 +128,7 @@ export async function loginWithLoopback(discovery, options = {}) {
     timeoutMs = 180000,
     onAuthorizeUrl,
     fetchImpl = globalThis.fetch,
+    signal,
   } = options;
   const usePkce = Boolean(discovery.token_endpoint && (discovery.profiles_supported || []).includes('pkce'));
   const pkce = usePkce ? createPkce() : null;
@@ -135,19 +136,30 @@ export async function loginWithLoopback(discovery, options = {}) {
 
   return new Promise((resolve, reject) => {
     let settled = false;
+    let exchanging = false;
     let timer = null;
+    const exchange = new AbortController();
+    const onAbort = () => finish(new SiwnaError('已取消授权', { code: 'cancelled' }));
     const finish = (err, val) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (err) exchange.abort();
       server.close();
       if (err) reject(err); else resolve(val);
     };
 
+    const reply = (res, status, text) => {
+      res.writeHead(status, {
+        'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+      });
+      res.end(`<!doctype html><meta charset="utf-8"><title>应用授权</title><p>${text}</p>`);
+    };
     const server = http.createServer(async (req, res) => {
       try {
         const cbUrl = new URL(req.url || '/', 'http://127.0.0.1');
-        if (cbUrl.pathname !== '/callback') {
+        if (req.method !== 'GET' || cbUrl.pathname !== '/callback') {
           res.writeHead(404).end('Not Found');
           return;
         }
@@ -158,24 +170,39 @@ export async function loginWithLoopback(discovery, options = {}) {
         }
         const code = cbUrl.searchParams.get('code');
         const sk = cbUrl.searchParams.get('sk');
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end('<!doctype html><meta charset="utf-8"><title>授权完成</title><p>授权完成，请关闭此页面返回应用。</p>');
-        if (code && pkce) {
-          const exchanged = await exchangeCode(discovery, { code, codeVerifier: pkce.codeVerifier, redirectUri, fetchImpl });
-          finish(null, exchanged);
-        } else if (sk) {
-          finish(null, { api_key: sk, api_base: discovery.api_base });
-        } else {
-          finish(new SiwnaError('回调缺少 code 或 sk 参数', { code: 'invalid_callback' }));
+        if (settled || exchanging) {
+          reply(res, 409, '授权正在处理或已经结束，请返回应用查看。');
+          return;
         }
+        if (cbUrl.searchParams.get('error') === 'access_denied') {
+          reply(res, 400, '授权已取消，请返回应用。');
+          finish(new SiwnaError('已取消授权', { code: 'cancelled' }));
+          return;
+        }
+        if (pkce ? !code : !sk) {
+          reply(res, 400, '没有收到有效的授权结果，请返回应用重试。');
+          finish(new SiwnaError('回调缺少 code 或 sk 参数', { code: 'invalid_callback' }));
+          return;
+        }
+        exchanging = true;
+        const grant = pkce
+          ? await exchangeCode(discovery, { code, codeVerifier: pkce.codeVerifier, redirectUri, fetchImpl, signal: exchange.signal })
+          : { api_key: sk, api_base: discovery.api_base };
+        if (settled) { reply(res, 410, '授权已结束，请返回应用重试。'); return; }
+        reply(res, 200, '授权完成，请关闭此页面返回应用。');
+        finish(null, grant);
       } catch (err) {
-        finish(err);
+        if (!res.headersSent) reply(res, settled ? 410 : 502, '未能完成授权，请返回应用重试。');
+        finish(err instanceof SiwnaError ? err : new SiwnaError('换取令牌失败', { code: 'exchange_failed' }));
       }
     });
 
     let redirectUri = '';
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener('abort', onAbort, { once: true });
     server.on('error', err => finish(err));
     server.listen(0, '127.0.0.1', () => {
+      if (settled) { server.close(); return; }
       const addr = server.address();
       redirectUri = `http://127.0.0.1:${addr.port}/callback`;
       const authUrl = buildAuthorizeUrl(discovery, {
@@ -192,7 +219,7 @@ export async function loginWithLoopback(discovery, options = {}) {
         group,
       });
       timer = setTimeout(() => finish(new SiwnaError('等待浏览器授权超时', { code: 'timeout' })), timeoutMs);
-      if (onAuthorizeUrl) Promise.resolve(onAuthorizeUrl(authUrl, redirectUri)).catch(err => finish(err));
+      if (onAuthorizeUrl) Promise.resolve().then(() => onAuthorizeUrl(authUrl, redirectUri)).catch(err => finish(err));
     });
   });
 }

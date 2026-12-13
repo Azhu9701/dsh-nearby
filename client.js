@@ -77,6 +77,12 @@ window.__ModuleLoader__.load({
       cailemeLoginStart: ['登录采了么并授权', 'Sign in to Caileme and authorize'],
       cailemeLoginOpen: ['打开采了么授权页', 'Open Caileme authorization'],
       cailemeLoginWaiting: ['请在本机浏览器完成采了么授权。', 'Finish authorization in a browser on this computer.'],
+      cailemeLoginCountdown: ['授权链接剩余时间', 'Time left to authorize'],
+      cailemeLoginRetry: ['重新授权', 'Restart authorization'],
+      cailemeLoginExpired: ['授权链接已过期。重新授权可继续使用浏览器登录态。', 'This link expired. Restart authorization to reuse your browser sign-in.'],
+      cailemeLoginCancelled: ['授权已取消，可以重新授权。', 'Authorization was cancelled. You can restart it.'],
+      cailemeLoginExchangeFailed: ['未能换取授权令牌，请重新授权。', 'The authorization token could not be retrieved. Authorize again.'],
+      cailemeLoginManage: ['管理采了么授权', 'Manage Caileme authorizations'],
       cailemeLoginReady: ['采了么授权已完成。', 'Caileme authorization is ready.'],
       cailemeLoginFailed: ['授权未完成，请重试。', 'Authorization did not complete. Try again.'],
       cailemeChatHint: ['在采了么创建一把专用令牌，设置有限额度和到期时间。同一 Wi‑Fi 的访客扫码就能聊，共用这把令牌的额度。', 'Create a dedicated Caileme key with a finite quota and expiration. Guests on the same Wi-Fi can scan to chat and share this key’s quota.'],
@@ -1785,6 +1791,13 @@ window.__ModuleLoader__.load({
       const [budget, setBudget] = useState('1')
       const caileme = usePoll('/model-chat/caileme-login?' + new URLSearchParams({ roomId: room.id }), 1000, provider === 'caileme')
       const login = caileme.data?.login
+      const secondsLeft = login?.expiresAt ? Math.max(0, Math.ceil((login.expiresAt - Date.now()) / 1000)) : null
+      function authorize(restart = false) {
+        void action.run(async () => {
+          const result = await post('/model-chat/caileme-login/start', { roomId: room.id, budget: Number(budget), restart })
+          caileme.setData(result)
+        }, explain)
+      }
       const [remote, setRemote] = useState(false)
       const [model, setModel] = useState('')
       const [tokens, setTokens] = useState('20000')
@@ -1879,24 +1892,26 @@ window.__ModuleLoader__.load({
               }, h('option', { value: '' }, t('magpieChatModel')), ...login.models.map((id) => h('option', { key: id, value: id }, id)))),
             ) : login?.status === 'waiting' ? h(React.Fragment, null,
               h('small', { role: 'status' }, t('cailemeLoginWaiting')),
+              secondsLeft === null ? null : h('small', null, `${t('cailemeLoginCountdown')} ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`),
               login.url ? h('a', { href: login.url, target: '_blank', rel: 'noopener noreferrer' }, t('cailemeLoginOpen')) : null,
+              h(Button, { disabled: action.busy, onClick: () => authorize(true) }, t('cailemeLoginRetry')),
             ) : h(React.Fragment, null,
-              ['expired', 'failed'].includes(login?.status) ? h(Notice, { error: true }, t('cailemeLoginFailed')) : null,
+              ['expired', 'failed', 'cancelled', 'exchange-failed'].includes(login?.status) ? h(Notice, { error: true }, t({
+                expired: 'cailemeLoginExpired', cancelled: 'cailemeLoginCancelled', 'exchange-failed': 'cailemeLoginExchangeFailed', failed: 'cailemeLoginFailed',
+              }[login.status])) : null,
               h('label', null, t('cailemeLoginBudget'), h('input', {
                 className: 'dn-input', type: 'number', min: 1, max: 100000, value: budget, disabled: action.busy,
                 onChange: (event) => setBudget(event.target.value),
               })),
               h(Button, { disabled: action.busy || !Number.isInteger(Number(budget)) || Number(budget) < 1 || Number(budget) > 100000,
-                onClick: () => void action.run(async () => {
-                  const result = await post('/model-chat/caileme-login/start', { roomId: room.id, budget: Number(budget) })
-                  caileme.setData(result)
-                }, explain),
-              }, t('cailemeLoginStart')),
+                onClick: () => authorize(),
+              }, t(login?.status && login.status !== 'idle' ? 'cailemeLoginRetry' : 'cailemeLoginStart')),
             ),
           ),
           provider === 'magpie' && !maxMinutes ? h(Notice, null, t('magpieChatShort')) : null,
           h('button', { type: 'submit', className: 'dn-btn primary', disabled: action.busy || !model.trim() || provider === 'magpie' && !maxMinutes }, t(remote ? 'modelInviteCreate' : 'cailemeChatCreate')),
         ),
+        (share?.source ?? provider) === 'caileme' ? h('a', { href: 'https://ai.caileme.top/keys', target: '_blank', rel: 'noopener noreferrer' }, t('cailemeLoginManage')) : null,
         action.error ? h(Notice, { error: true }, action.error) : null,
       )
     }

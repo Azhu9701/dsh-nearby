@@ -2392,25 +2392,249 @@ byId('show-qr').addEventListener('click', () => {
   }, false, { room: chosen.room })
 })
 
+/* ------------------------------------------------------------------ */
+/* 接入房间：经 App 的 fetchOut 直连房间访客接口，在扩展内收发              */
+/* ------------------------------------------------------------------ */
+
+const roomView = { origin: '', code: '', token: '', timer: null }
+
+function roomGuestIdentity() {
+  let id = ''
+  try { id = localStorage.getItem('dsh-nearby-room-guest') || '' } catch { /* 内存身份也够用 */ }
+  if (!id) {
+    const bytes = crypto.getRandomValues(new Uint8Array(8))
+    id = 'g-' + Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    try { localStorage.setItem('dsh-nearby-room-guest', id) } catch { /* 刷新后重新登记即可 */ }
+  }
+  return { id, name: '访客' }
+}
+
+function parseRoomLink(raw) {
+  try {
+    const url = new URL(String(raw || '').trim())
+    if (!['http:', 'https:'].includes(url.protocol)) return null
+    const match = url.pathname.match(/\/r\/([A-Za-z0-9_-]+)\/?$/)
+    if (!match) return null
+    const token = url.searchParams.get('k') || url.searchParams.get('t') || ''
+    if (!token) return null
+    return { origin: url.origin, code: match[1], token, joinUrl: url.href }
+  } catch {
+    return null
+  }
+}
+
+function roomCallSupported() {
+  return typeof window.__dshExtension?.fetchOut === 'function'
+}
+
+async function roomCall(action, options = {}) {
+  const fetchOut = window.__dshExtension?.fetchOut
+  if (typeof fetchOut !== 'function') throw apiError('当前 App 版本不支持在应用内接入房间。', { code: 'fetch-out-unavailable' })
+  const identity = roomGuestIdentity()
+  const search = new URLSearchParams({ k: roomView.token, g: identity.id, n: identity.name, ...(options.query || {}) })
+  const response = await fetchOut(`${roomView.origin}/api/room/${encodeURIComponent(roomView.code)}/${action}?${search}`, {
+    method: options.method || 'GET',
+    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body), contentType: 'application/json' }),
+  })
+  const data = await response.json().catch(() => null)
+  if (response.ok && data?.ok) return data
+  const code = data?.error
+  if (code === 'bad-token' || response.status === 403) throw apiError('邀请已失效，请向房主索取新的邀请。', { code: 'bad-token' })
+  if (code === 'room-closed' || code === 'no-room' || response.status === 410) throw apiError('房间已关闭。', { code: 'room-closed' })
+  throw apiError('接入房间失败，请重试。', { code: code || 'request-failed' })
+}
+
+function renderRoomViewItems(items) {
+  const list = byId('room-view-items')
+  list.replaceChildren()
+  const entries = Array.isArray(items) ? items.slice().reverse() : []
+  byId('room-view-empty').hidden = entries.length > 0
+  for (const item of entries) {
+    const row = element('li', undefined, 'entry')
+    row.dataset.kind = item.kind
+    const title = item.title || item.name
+    if (title && item.kind !== 'note') row.append(element('strong', title))
+    const meta = [kinds[item.kind] || '内容', item.from].filter(Boolean).join(' · ')
+    if (meta) row.append(element('p', meta, 'entry-meta'))
+    const text = item.text || item.preview
+    if (text) row.append(element('p', text, 'item-text'))
+    list.append(row)
+  }
+}
+
+async function refreshRoomView() {
+  const data = await roomCall('state')
+  const room = data.room || {}
+  if (room.name) {
+    byId('room-view-name').textContent = room.name
+    byId('sheet-title').textContent = room.name
+  }
+  const parts = [`房间码 ${room.code || roomView.code}`]
+  if (Number.isFinite(room.online)) parts.push(`${room.online} 人在线`)
+  if (Number.isFinite(room.expiresAt)) {
+    const minutes = Math.max(0, Math.ceil((room.expiresAt - Date.now()) / 60000))
+    if (minutes > 0) parts.push(`剩余 ${minutes} 分钟`)
+  }
+  byId('room-view-meta').textContent = parts.join(' · ')
+  renderRoomViewItems(data.items)
+  return data
+}
+
+function stopRoomView() {
+  if (roomView.timer) clearInterval(roomView.timer)
+  roomView.timer = null
+  roomView.origin = ''
+  roomView.code = ''
+  roomView.token = ''
+}
+
+async function openRoomView(match) {
+  const place = parseRoomLink(match.joinUrl)
+  if (!place) return message('这条房间链接不完整，无法接入。', true)
+  stopRoomView()
+  roomView.origin = place.origin
+  roomView.code = place.code
+  roomView.token = place.token
+  byId('room-view-name').textContent = match.name || `邻座 ${place.code}`
+  byId('room-view-meta').textContent = `房间码 ${place.code}`
+  byId('room-view-state').textContent = '正在接入…'
+  byId('room-view-items').replaceChildren()
+  byId('room-view-empty').hidden = true
+  byId('room-view-browser').href = place.joinUrl
+  byId('room-view-browser-row').hidden = false
+  openSheet('room-view', '接入房间')
+  try {
+    await refreshRoomView()
+    byId('room-view-state').textContent = '已接入房间，内容只对房间内的人可见。'
+    roomView.timer = setInterval(() => {
+      if (!isSheet('room-view')) { stopRoomView(); return }
+      void refreshRoomView().catch(() => {})
+    }, 3000)
+  } catch (error) {
+    byId('room-view-state').textContent = error.message
+  }
+}
+
+function bytesToBase64(bytes) {
+  let binary = ''
+  const step = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += step) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + step))
+  }
+  return btoa(binary)
+}
+
+function base64ToBytes(base64) {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+const roomFileLimit = 8 * MiB
+const roomChunkBytes = 1280 * 1024
+
+async function sendRoomFile() {
+  if (!roomView.origin) return message('请先接入房间。', true)
+  const pick = window.__dshExtension?.pickFiles
+  if (typeof pick !== 'function') return message('当前 App 版本不支持选文件。', true)
+  const files = await pick({ multiple: false })
+  if (!Array.isArray(files) || !files.length) return
+  const file = files[0]
+  if (file.size > roomFileLimit) return message(`文件超过手机扩展的 ${bytesText(roomFileLimit)} 上限。`, true)
+  void (async () => {
+    try {
+      message(`正在发送「${file.name || '文件'}」…`)
+      const init = await roomCall('upload-init', { method: 'POST', body: { name: file.name, size: file.size, encoding: 'base64' } })
+      const chunkSize = Number.isSafeInteger(Number(init.chunkSize)) && Number(init.chunkSize) > 0
+        ? Number(init.chunkSize)
+        : roomChunkBytes
+      const bytes = base64ToBytes(file.base64)
+      const pieces = Math.max(1, Math.ceil(bytes.length / chunkSize))
+      for (let index = 0, offset = 0; offset < bytes.length || index === 0; offset += chunkSize, index += 1) {
+        const piece = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length))
+        if (!piece.length && index > 0) break
+        await roomCall('upload-chunk', {
+          method: 'POST',
+          query: { up: init.uploadId, i: String(index) },
+          body: { up: init.uploadId, i: index, data: bytesToBase64(piece) },
+        })
+        if (pieces > 1) message(`正在发送「${file.name || '文件'}」… ${Math.min(index + 1, pieces)}/${pieces}`)
+      }
+      await roomCall('upload-finish', { method: 'POST', body: { up: init.uploadId } })
+      await refreshRoomView()
+      message('文件已发到房间。')
+    } catch (error) {
+      message(error.message, true)
+    }
+  })()
+}
+
+bindForm('room-view-send', (form) => {
+  const input = form.elements.namedItem('text')
+  const text = input.value.trim()
+  if (!text) return message('请输入要发到房间的内容。', true)
+  void (async () => {
+    try {
+      await roomCall('note', { method: 'POST', body: { text, name: roomGuestIdentity().name } })
+      if (input.value.trim() === text) input.value = ''
+      await refreshRoomView()
+      message('已发到房间。')
+    } catch (error) {
+      message(error.message, true)
+    }
+  })()
+})
+
 bindForm('match', (form) => {
   const code = form.elements.namedItem('code').value.trim()
   const result = byId('match-result')
   const host = hostKey()
   result.replaceChildren()
   void perform(async () => {
+    const inside = roomCallSupported()
     if (/^\d{4}$/.test(code)) {
       guardHost(host)
       const match = await request(query('match-room', { code }))
       guardHost(host)
-      const link = match.found && guestLink(match.name ? `进入 ${match.name}` : '进入房间', match.joinUrl)
-      if (link) result.append(link)
-      else result.textContent = '所选电脑附近没有找到这个房间，请核对房间码。'
+      if (!match.found) {
+        result.textContent = '所选电脑附近没有找到这个房间，请核对房间码。'
+        return
+      }
+      if (inside) {
+        const enter = button(match.name ? `接入 ${match.name}` : '接入房间', () => void openRoomView(match))
+        enter.className = 'primary'
+        result.append(enter)
+      }
+      const link = guestLink(inside ? '在浏览器打开' : '在浏览器打开房间', match.joinUrl)
+      if (link) {
+        link.className = 'form-hint'
+        result.append(link)
+      }
     } else {
-      const link = guestLink('打开访客页', code)
-      if (link) result.append(link)
-      else result.textContent = '请输入 4 位房间码或完整的邻座访客链接。'
+      const place = parseRoomLink(code)
+      if (!place) {
+        result.textContent = '请输入 4 位房间码或完整的邻座访客链接。'
+        return
+      }
+      if (inside) {
+        const enter = button('接入房间', () => void openRoomView({ name: `邻座 ${place.code}`, joinUrl: place.joinUrl }))
+        enter.className = 'primary'
+        result.append(enter)
+      }
+      const link = guestLink('在浏览器打开', place.joinUrl)
+      if (link) {
+        link.className = 'form-hint'
+        result.append(link)
+      }
     }
   }, false, { local: true })
+})
+
+byId('room-view-file').addEventListener('click', () => void sendRoomFile())
+
+byId('sheet').addEventListener('close', () => {
+  if (!byId('sheet').open) stopRoomView()
 })
 
 const viewport = window.visualViewport
