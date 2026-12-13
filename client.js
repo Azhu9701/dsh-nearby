@@ -3854,6 +3854,38 @@ window.__ModuleLoader__.load({
       window.dispatchEvent(new CustomEvent('dsh-nearby-bubble'))
     }
 
+    function findSidebarPlugin(label) {
+      const wanted = String(label || '').replace(/\s+/g, ' ').trim()
+      if (!wanted) return null
+      const nodes = [...document.querySelectorAll('button, a, [role="button"], [role="menuitem"]')]
+      return nodes.find((node) => {
+        if (node.closest('.dn-plugin-panel')) return false
+        const text = (node.textContent || '').replace(/\s+/g, ' ').trim()
+        if (text !== wanted && !text.startsWith(wanted + ' ')) return false
+        const rect = node.getBoundingClientRect()
+        return rect.width > 0 && rect.height > 0 && rect.left < 340
+      }) || null
+    }
+
+    async function openSidebarPlugin(label) {
+      const direct = findSidebarPlugin(label)
+      if (direct) {
+        direct.click()
+        return true
+      }
+      const more = findSidebarPlugin('插件') || findSidebarPlugin('更多')
+      if (more) {
+        more.click()
+        await new Promise((resolve) => setTimeout(resolve, 160))
+        const opened = findSidebarPlugin(label)
+        if (opened) {
+          opened.click()
+          return true
+        }
+      }
+      return false
+    }
+
     function PluginBubblePanel({ t, go, openPanel, onClose, anchorLeft, anchorTop }) {
       const source = useOnce('/plugins?' + new URLSearchParams({ language: 'zh' }), 'open')
       const action = useAction()
@@ -3867,6 +3899,19 @@ window.__ModuleLoader__.load({
       })
       const usable = entries.filter((entry) => entry.ui === true)
       const background = entries.filter((entry) => entry.ui !== true)
+      async function openPlugin(entry) {
+        const label = entry.title || entry.name
+        if (await openSidebarPlugin(label)) {
+          onClose()
+          return
+        }
+        const stripped = entry.name.replace(/^@[^/]+\//, '').replace(/^dsh-/, '')
+        for (const id of [entry.name, stripped, label]) {
+          openPanel?.(id)
+        }
+        onClose()
+      }
+
       async function share(entry) {
         await action.run(async () => {
           const result = await post('/export-plugins', { names: [entry.name] })
@@ -3890,7 +3935,6 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'dn-plugin-item-copy' },
           h('strong', null, entry.title || entry.name),
           h('small', null, [entry.name + (entry.version ? ' · ' + entry.version : ''), entry.enabled === false ? t('pluginBubbleOff') : ''].filter(Boolean).join(' ')),
-          entry.description ? h('small', null, entry.description) : null,
         )
       }
       return h('div', { className: 'dn-plugin-panel', role: 'dialog', 'aria-label': t('pluginBubbleTitle'),
@@ -3911,7 +3955,7 @@ window.__ModuleLoader__.load({
             itemCopy(entry),
             h('div', { className: 'dn-plugin-item-actions' },
               h(Button, { variant: 'small', disabled: action.busy,
-                onClick: () => { openPanel?.(entry.name); onClose() } }, t('pluginBubbleOpen')),
+                onClick: () => { void openPlugin(entry) } }, t('pluginBubbleOpen')),
               h(Button, { variant: 'small', disabled: action.busy, onClick: () => void share(entry) }, t('pluginBubbleShare')),
             ),
           )),
