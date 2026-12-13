@@ -2340,6 +2340,16 @@ async function handleGuest(r, req, res) {
     return
   }
 
+  if (seg[0] === 'api' && seg[1] === 'room') {
+    res.setHeader('access-control-allow-origin', '*')
+    res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS')
+    res.setHeader('access-control-allow-headers', 'content-type')
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204)
+      res.end()
+      return
+    }
+  }
   if (seg[0] !== 'api' || seg[1] !== 'room' || seg.length < 4) {
     sendJson(res, 404, { ok: false, error: 'not-found' })
     return
