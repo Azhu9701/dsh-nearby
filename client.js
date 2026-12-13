@@ -51,6 +51,13 @@ window.__ModuleLoader__.load({
       pluginBubbleToggleFailed: ['开关没有生效，请重试。', 'The toggle did not apply. Try again.'],
       pluginBubbleDraggable: ['允许拖动气泡', 'Allow dragging the bubble'],
       pluginBubbleSorted: ['按使用频率排序', 'Sorted by usage'],
+      bubbleReload: ['重载插件', 'Reload plugins'],
+      bubbleReloaded: ['插件已重载，界面已重建。', 'Plugins reloaded; the interface was rebuilt.'],
+      bubbleReloadPending: ['部分插件要重启 DSH 才能生效。', 'Some plugins need a DSH restart to take effect.'],
+      bubbleReloadUnavailable: ['本机没有可用的插件热重载（需要 dsh-unlag）。', 'Hot plugin reload is unavailable (dsh-unlag is not installed).'],
+      bubbleRestart: ['重启 DSH', 'Restart DSH'],
+      bubbleRestartConfirm: ['确认重启', 'Confirm restart'],
+      bubbleRestartHint: ['重启会中断正在生成的回复，会话记录会保留。', 'Restarting interrupts a running reply; conversation history is kept.'],
       pluginBubbleRecent: ['最近', 'Recent'],
       pluginBubbleShow: ['在会话左侧显示插件气泡', 'Show the plugin bubble beside the conversation'],
       pluginBubbleOff: ['未启用', 'disabled'],
@@ -1051,6 +1058,7 @@ window.__ModuleLoader__.load({
       code: 'M8 8l-4 4 4 4m8-8 4 4-4 4m-3-11-2 14',
       clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2',
       grid: 'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z',
+      power: 'M12 3v8M5.7 5.7a9 9 0 1 0 12.6 0',
     }
 
     function Icon({ name, size = 18 }) {
@@ -3941,6 +3949,17 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
         padding: 1px 6px; border-radius: 5px; letter-spacing: .02em;
       }
+      .dn-plugin-tool {
+        width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px;
+        background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer;
+        transition: background .14s ease, color .14s ease;
+      }
+      .dn-plugin-tool:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .dn-plugin-tool.danger { color: var(--dsw-alias-state-error-primary); }
+      .dn-plugin-restart-confirm {
+        border: 1px solid var(--dsw-alias-state-error-primary); border-radius: 7px; background: transparent;
+        color: var(--dsw-alias-state-error-primary); font: inherit; font-size: 11px; padding: 2px 8px; cursor: pointer;
+      }
       .dn-plugin-share {
         width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px;
         background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer;
@@ -4155,6 +4174,7 @@ window.__ModuleLoader__.load({
       const [filter, setFilter] = useState('')
       const [note, setNote] = useState('')
       const [showBackground, setShowBackground] = useState(false)
+      const [restartArmed, setRestartArmed] = useState(false)
       const rows = source.data?.installed || source.data?.entries || []
       const entries = rows.filter((entry) => {
         const needle = filter.trim().toLowerCase()
@@ -4169,6 +4189,28 @@ window.__ModuleLoader__.load({
       }
       const usable = entries.filter((entry) => entry.ui === true).sort(byUsage)
       const background = entries.filter((entry) => entry.ui !== true).sort(byUsage)
+      async function reloadPlugins() {
+        await action.run(async () => {
+          const requestId = crypto.randomUUID()
+          const res = await fetch('/dsh-unlag/reload?requestId=' + encodeURIComponent(requestId), {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', 'x-dsh-unlag': '1' },
+            body: '{}',
+          })
+          const data = await res.json().catch(() => null)
+          if (!res.ok || !data) throw new Error(t('bubbleReloadUnavailable'))
+          if (data.restart === true || data.status === 'restart') setNote(t('bubbleReloadPending'))
+          else setNote(t('bubbleReloaded'))
+        }, (caught) => caught.message)
+      }
+
+      async function restartApp() {
+        await action.run(async () => {
+          await post('/restart-app', {})
+          setRestartArmed(false)
+        }, (caught) => caught.message)
+      }
+
       async function openPlugin(entry) {
         recordPluginUse(entry.name)
         const label = entry.title || entry.name
@@ -4214,6 +4256,20 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dn-plugin-panel-head' },
           h('strong', null, t('pluginBubbleTitle')),
           h('span', { className: 'dn-plugin-hint' }, t('pluginBubbleSorted')),
+          restartArmed ? h('button', { type: 'button', className: 'dn-plugin-restart-confirm', disabled: action.busy,
+            onClick: () => void restartApp() }, t('bubbleRestartConfirm')) : null,
+          h('button', { type: 'button', className: 'dn-plugin-tool', disabled: action.busy,
+            'aria-label': t('bubbleReload'), title: t('bubbleReload'), onClick: () => void reloadPlugins() },
+            h(Icon, { name: 'refresh', size: 15 })),
+          h('button', { type: 'button', className: 'dn-plugin-tool' + (restartArmed ? ' danger' : ''), disabled: action.busy,
+            'aria-label': t('bubbleRestart'), title: t('bubbleRestart') + '：' + t('bubbleRestartHint'),
+            onClick: () => {
+              if (restartArmed) void restartApp()
+              else {
+                setRestartArmed(true)
+                setTimeout(() => setRestartArmed(false), 4000)
+              }
+            } }, h(Icon, { name: 'power', size: 15 })),
           h('button', { type: 'button', className: 'dn-btn naked icon', 'aria-label': t('dismiss'), onClick: onClose }, h(Icon, { name: 'close' })),
         ),
         note ? h(Notice, null, note) : null,
