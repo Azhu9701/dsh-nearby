@@ -59,6 +59,13 @@ window.__ModuleLoader__.load({
       joining: ['正在查找…', 'Finding the room…'],
       joinMissing: ['附近没有找到这间房。请核对房间码，或向房主索取最新邀请链接。', 'No room found nearby. Check the code or ask the host for a current invite link.'],
       joinFound: ['找到的房间链接', 'Room link'],
+      joinedLeave: ['退出房间', 'Leave room'],
+      joinedBrowser: ['在浏览器打开', 'Open in browser'],
+      joinedNotePlaceholder: ['发一条留言到这个房间…', 'Send a note to this room…'],
+      joinedSend: ['发到房间', 'Send'],
+      joinedFiles: ['发送文件', 'Send files'],
+      joinedGuest: ['电脑这边', 'This computer'],
+      joinedSending: ['正在发送', 'Sending'],
       enterRoom: ['进入房间', 'Enter room'],
       nearby: ['附近的人', 'People nearby'],
       nearbyError: ['读不到附近的人。', 'Could not load nearby people.'],
@@ -956,6 +963,12 @@ window.__ModuleLoader__.load({
       .dn-library-message { align-items: start; }
       .dn-library-message small { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
       .dn-library-message input { margin-top: 4px; }
+      .dn-joined-room { gap: 10px; }
+      .dn-joined-entry { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
+      .dn-joined-entry:last-child { border-bottom: 0; }
+      .dn-joined-entry strong { font-size: 12.5px; overflow-wrap: anywhere; }
+      .dn-joined-entry small { font-size: 11px; color: var(--dsw-alias-label-secondary); }
+      .dn-joined-text { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
       .dn-share-choices {
         max-block-size: min(48dvh, 360px); overflow: auto; overscroll-behavior: contain;
         align-content: start; padding: 3px;
@@ -1726,55 +1739,190 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function joinIdentity() {
+      let id = ''
+      try { id = localStorage.getItem('dsh-nearby-join-id') || '' } catch { /* 不持久化 */ }
+      if (!id) {
+        const bytes = crypto.getRandomValues(new Uint8Array(8))
+        id = 'g-' + Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+        try { localStorage.setItem('dsh-nearby-join-id', id) } catch { /* 不持久化 */ }
+      }
+      return id
+    }
+
+    function parseGuestRoom(raw) {
+      try {
+        const url = new URL(String(raw || '').trim())
+        if (!['http:', 'https:'].includes(url.protocol)) return null
+        const code = url.pathname.match(/\/r\/([0-9]+)\/?$/)?.[1]
+        const token = url.searchParams.get('k') || url.searchParams.get('t') || ''
+        if (!code || !token) return null
+        return { origin: url.origin, code, token, joinUrl: url.href, name: '' }
+      } catch {
+        return null
+      }
+    }
+
+    async function roomGuestCall(place, identity, options = {}) {
+      const search = new URLSearchParams({ k: place.token, g: identity.id, n: identity.name, ...(options.query || {}) })
+      const res = await fetch(place.origin + '/api/room/' + encodeURIComponent(place.code) + '/' + options.action + '?' + search, {
+        method: options.method || 'GET', cache: 'no-store',
+        headers: options.body ? { 'content-type': 'text/plain' } : undefined,
+        body: options.body ? JSON.stringify(options.body) : undefined,
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || data?.ok !== true) {
+        throw Object.assign(new Error(data?.error || 'HTTP ' + res.status), { code: data?.error || String(res.status) })
+      }
+      return data
+    }
+
+    function JoinedRoomView({ place, t, onLeave }) {
+      const [data, setData] = useState(null)
+      const [error, setError] = useState(null)
+      const [note, setNote] = useState('')
+      const [fileNote, setFileNote] = useState('')
+      const action = useAction()
+      const identity = { id: joinIdentity(), name: t('joinedGuest') }
+      const refresh = useCallback(async () => {
+        try {
+          const result = await roomGuestCall(place, identity, { action: 'state' })
+          setData(result)
+          setError(null)
+        } catch (caught) {
+          setError(caught)
+        }
+      }, [place, identity.name])
+      useEffect(() => {
+        void refresh()
+        const timer = setInterval(refresh, 3000)
+        return () => clearInterval(timer)
+      }, [refresh])
+      async function sendNote() {
+        const text = note.trim()
+        if (!text) return
+        await action.run(async () => {
+          await roomGuestCall(place, identity, { action: 'note', method: 'POST', body: { text, name: identity.name } })
+          setNote('')
+          void refresh()
+        }, (caught) => caught.message)
+      }
+      async function sendFiles(files) {
+        for (const file of files) {
+          await action.run(async () => {
+            setFileNote(t('joinedSending') + ' ' + (file.name || '…'))
+            const search = new URLSearchParams({ name: file.name || 'file' })
+            const res = await fetch(place.origin + '/api/room/' + encodeURIComponent(place.code) + '/upload?' + search, {
+              method: 'POST', body: file, headers: { 'content-type': 'text/plain' }, cache: 'no-store',
+            })
+            const data = await res.json().catch(() => null)
+            if (!res.ok || data?.ok !== true) throw new Error(data?.error || 'HTTP ' + res.status)
+            setFileNote('')
+            void refresh()
+          }, (caught) => caught.message)
+        }
+      }
+      const room = data?.room
+      const items = data?.items || []
+      const errorText = error ? {
+        closed: t('roomClosed'), 'no-room': t('roomClosed'), 'bad-token': t('joinMissing'),
+      }[error.code] || (error.message || '') : ''
+      return h('div', { className: 'dn-form dn-joined-room' },
+        h('div', { className: 'dn-acts' },
+          h('strong', null, room?.name || place.name || '邻座 ' + place.code),
+          h('small', null, [t('roomCode') + ' ' + (room?.code || place.code),
+            Number.isFinite(room?.online) ? room.online + ' ' + t('visitorsOnline') : ''].filter(Boolean).join(' · ')),
+          h('div', { className: 'dn-acts' },
+            h(Button, { variant: 'small', onClick: onLeave }, t('joinedLeave')),
+            h('a', { className: 'dn-btn small', href: place.joinUrl, target: '_blank', rel: 'noopener noreferrer' }, t('joinedBrowser')),
+          ),
+        ),
+        error ? h(Notice, { error: true }, errorText) : null,
+        h('ol', { className: 'dn-library-events' },
+          !data && !error ? h('li', null, h('small', { role: 'status' }, t('loading'))) : null,
+          items.map((item) => h('li', { key: item.id },
+            h('div', { className: 'dn-joined-entry' },
+              item.title || item.name ? h('strong', null, item.title || item.name) : null,
+              h('small', null, [item.from, item.size ? fmtSize(item.size) : ''].filter(Boolean).join(' · ')),
+              (item.text || item.preview) ? h('p', { className: 'dn-joined-text' }, item.text || item.preview) : null,
+            ),
+          )),
+        ),
+        h('textarea', { className: 'dn-textarea', rows: 2, maxLength: 2000, value: note,
+          placeholder: t('joinedNotePlaceholder'), onChange: (event) => setNote(event.target.value) }),
+        h('div', { className: 'dn-form-actions' },
+          h('label', { className: 'dn-btn small' }, t('joinedFiles'),
+            h('input', { type: 'file', multiple: true, hidden: true, onChange: (event) => {
+              const files = [...event.target.files]
+              event.target.value = ''
+              if (files.length) void sendFiles(files)
+            } })),
+          h(Button, { type: 'button', variant: 'primary', disabled: !note.trim() || action.busy, onClick: sendNote }, t('joinedSend')),
+        ),
+        fileNote ? h('small', { role: 'status' }, fileNote) : null,
+      )
+    }
+
     function JoinRoom({ t, copy }) {
       const [input, setInput] = useState('')
-      const [match, setMatch] = useState('')
+      const [joined, setJoined] = useState(null)
       const nearby = usePoll('/nearby', 3000)
       const action = useAction()
       const peers = nearby.data?.peers || []
+      function openPeer(peer) {
+        const place = parseGuestRoom(httpUrl(peer.room?.joinUrl) || '')
+        if (place) setJoined(place)
+      }
       async function join() {
         const code = input.trim()
         if (!code) return
-        const link = httpUrl(code)
-        if (link) {
-          setMatch(link)
-          window.open(link, '_blank', 'noopener,noreferrer')
+        const parsed = parseGuestRoom(code)
+        if (parsed) {
+          setJoined(parsed)
           return
         }
         await action.run(async () => {
           const result = await call('/match-room?code=' + encodeURIComponent(code))
-          const url = result.found && httpUrl(result.joinUrl)
-          if (!url) throw new Error('no-match')
-          setMatch(url)
-          window.open(url, '_blank', 'noopener,noreferrer')
+          const place = result.found && parseGuestRoom(result.joinUrl)
+          if (!place) throw new Error('no-match')
+          setJoined(place)
         }, () => t('joinMissing'))
+      }
+      const nearbyList = h(React.Fragment, null,
+        h('h3', null, t('nearby')),
+        nearby.error ? h(Notice, { error: true }, t('nearbyError')) : !nearby.data ? h('small', { role: 'status' }, t('loading'))
+          : !nearby.data.enabled ? h('small', null, t('nearbyDisabled'))
+            : !peers.length ? h('small', null, t('nearbyEmpty')) : h('div', { className: 'dn-section-list' }, peers.map((peer) => {
+              const url = httpUrl(peer.room?.joinUrl)
+              return h('div', { className: 'dn-option aux', key: peer.id,
+                onClick: () => peer.room?.joinUrl && openPeer(peer),
+                style: peer.room?.joinUrl ? { cursor: 'pointer' } : undefined,
+              },
+                h(Mark, { name: 'room' }), h('div', { className: 'dn-copy' },
+                  h('strong', null, peer.name || peer.host || t('neighbor')),
+                  h('small', null, peer.room ? [peer.room.name, peer.room.code].filter(Boolean).join(' · ') : t('roomClosed')),
+                ),
+                url ? h('button', { type: 'button', className: 'dn-btn small',
+                  onClick: (event) => { event.stopPropagation(); openPeer(peer) } }, t('enterRoom')) : null,
+              )
+            })),
+      )
+      if (joined) {
+        return h(React.Fragment, null, h(JoinedRoomView, { place: joined, t, onLeave: () => setJoined(null) }), nearbyList)
       }
       return h(React.Fragment, null,
         h('form', { className: 'dn-form', onSubmit: (event) => { event.preventDefault(); void join() } },
           h('label', { className: 'dn-label' }, t('joinCode'), h('input', {
             required: true, className: 'dn-input', name: 'code', maxLength: 2048, value: input,
             autoComplete: 'off', placeholder: t('joinPlaceholder'), 'data-initial-focus': '', disabled: action.busy,
-            onChange: (event) => { setInput(event.target.value); setMatch(''); action.clearError() },
+            onChange: (event) => { setInput(event.target.value); action.clearError() },
           })),
           h('div', { className: 'dn-form-actions' }, h(Button, {
             variant: 'primary', type: 'submit', disabled: action.busy || !input.trim(),
           }, t(action.busy ? 'joining' : 'join'))),
         ),
         action.error ? h(Notice, { error: true }, action.error) : null,
-        match ? h(LinkRow, { url: match, title: t('joinFound'), t, copy, preview: t('enterRoom') }) : null,
-        h('h3', null, t('nearby')),
-        nearby.error ? h(Notice, { error: true }, t('nearbyError')) : !nearby.data ? h('small', { role: 'status' }, t('loading'))
-          : !nearby.data.enabled ? h('small', null, t('nearbyDisabled'))
-            : !peers.length ? h('small', null, t('nearbyEmpty')) : h('div', { className: 'dn-section-list' }, peers.map((peer) => {
-              const url = httpUrl(peer.room?.joinUrl)
-              return h('div', { className: 'dn-option aux', key: peer.id },
-                h(Mark, { name: 'room' }), h('div', { className: 'dn-copy' },
-                  h('strong', null, peer.name || peer.host || t('neighbor')),
-                  h('small', null, peer.room ? [peer.room.name, peer.room.code].filter(Boolean).join(' · ') : t('roomClosed')),
-                ),
-                url ? h('a', { className: 'dn-btn small', href: url, target: '_blank', rel: 'noopener noreferrer' }, t('enterRoom')) : null,
-              )
-            })),
+        nearbyList,
       )
     }
 

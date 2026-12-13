@@ -40,7 +40,7 @@ NextSeat shrinks it to one step: **open a room and hand over the QR code.**
 | Skill packs | Package a local skill directory as a zip; recipients can install it into `~/.dsh/skills` with path-traversal and symlink checks |
 | Plugin packs | Tick installed plugins and get one `NSP1-…` code (a couple of plugins is ~136 characters); the other side pastes it, previews, and installs |
 | Local plugin sharing | Plugins installed from a folder (`link:` / `file:`) can be packed whole into the room; the other side downloads and installs them as a local plugin in one click |
-| Join by share code | Type the 4-digit room code in the panel to match a room on the same Wi-Fi, or paste the full link |
+| Join by share code | Type the 4-digit room code or paste a link; the panel joins the room in place so you can read and post without a browser |
 | Room notes | Host and guests can leave a line, visible to everyone like a whiteboard |
 | Library | Keeps delivered artifacts with their sources; the timeline has list and grid views, and details preview images inline plus PDFs, video, audio and code text without downloading |
 | Plugin bubble | A floating bubble on the left edge of a conversation lists every installed plugin, sorted by usage; click a name to open that plugin's own UI, or copy its install code to share |

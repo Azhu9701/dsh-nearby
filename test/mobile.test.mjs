@@ -408,6 +408,8 @@ test('keeps desktop drafts and private shares bound to their destination', async
   const guest = new URL(`/api/room/${room.code}/state`, room.joinUrl)
   guest.hostname = '127.0.0.1'
   guest.search = new URL(room.joinUrl).search
+  const corsCheck = await fetch(guest)
+  assert.equal(corsCheck.headers.get('access-control-allow-origin'), '*')
   const visitorState = await expectJson(fetch(guest))
   assert.equal(visitorState.room.maxFileBytes, 2 * 1024 ** 3)
   assert.deepEqual(visitorState.items.map(({ id }) => id), [file.id, card.id])
