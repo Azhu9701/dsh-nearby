@@ -337,6 +337,10 @@ window.__ModuleLoader__.load({
       mobileAccessRevoking: ['正在撤销手机访问…', 'Revoking phone access…'],
       mobileAccessRevoked: ['已撤销所有手机访问，未使用的授权码已失效。', 'All phone access was revoked and any unused code has expired.'],
       mobileAccessRevokeError: ['无法撤销手机访问，请重试。', 'Could not revoke phone access. Try again.'],
+      viewMode: ['视图', 'View'],
+      viewList: ['列表', 'List'],
+      viewGrid: ['网格', 'Grid'],
+      loading: ['读取中…', 'Loading…'],
       timeline: ['资料时间线', 'Library timeline'],
       search: ['搜索资料、正文或标签', 'Search library content or tags'],
       workspace: ['工作区', 'Workspace'],
@@ -885,6 +889,45 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary); white-space: pre-wrap; overflow-wrap: anywhere;
       }
       .dn-library-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      .dn-library-search { display: flex; gap: 8px; align-items: center; }
+      .dn-library-search .dn-input { flex: 1 1 auto; min-width: 0; }
+      .dn-library-views { display: inline-flex; gap: 4px; flex: none; }
+      .dn-library-views .dn-btn { min-height: 37px; }
+      .dn-library-grid {
+        display: grid; gap: 10px;
+        grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+      }
+      .dn-library-card {
+        display: grid; gap: 5px; align-content: start; padding: 10px; width: 100%;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px;
+        background: var(--dsw-alias-bg-layer-1); color: inherit; font: inherit;
+        text-align: start; cursor: pointer;
+      }
+      .dn-library-card:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-library-card:focus-visible { outline-offset: 1px; }
+      .dn-library-card-thumb {
+        display: grid; place-items: center; height: 96px; overflow: hidden;
+        border-radius: 9px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
+      }
+      .dn-library-card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+      .dn-library-card strong {
+        font-size: 13px; overflow-wrap: anywhere; display: -webkit-box;
+        -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+      }
+      .dn-library-card small { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+      .dn-library-card-time { font-variant-numeric: tabular-nums; }
+      .dn-library-preview {
+        display: block; max-width: min(100%, 420px); max-height: 300px;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px;
+      }
+      .dn-library-filetext {
+        margin: 0; padding: 8px 10px; max-height: 300px; overflow: auto;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px;
+        background: var(--dsw-alias-bg-layer-2);
+        font: 12.5px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+      }
+      .dn-library-file-detail { display: grid; gap: 8px; }
+      .dn-library-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; overflow-wrap: anywhere; }
       .dn-library-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; overflow-wrap: anywhere; }
       .dn-library-files li .dn-btn { max-width: 100%; text-align: start; }
       .dn-library-picker-item { display: grid; align-items: stretch; gap: 5px; cursor: default; }
@@ -2195,7 +2238,41 @@ window.__ModuleLoader__.load({
       return value
     }
 
-    function LibraryTimelineResults({ path, revision, filtered, t, labels, locale, openEvent }) {
+    const LIBRARY_VIEW_KEY = 'dsh-nearby.library-view'
+
+    function libraryView() {
+      try {
+        return globalThis.localStorage?.getItem(LIBRARY_VIEW_KEY) === 'grid' ? 'grid' : 'list'
+      } catch {
+        return 'list'
+      }
+    }
+
+    function filePreviewUrl(item, version) {
+      const file = (version?.files || item?.files || [])[0]
+      if (!file?.id) return ''
+      if (!/\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$/i.test(file.name || '')) return ''
+      return API + libraryPath('/file', { id: item.id, versionId: version.id, fileId: file.id })
+    }
+
+    function LibraryCard({ event, item, version, t, labels, locale, openEvent }) {
+      const thumb = item && version ? filePreviewUrl(item, version) : ''
+      const material = item && materialKind(item, version)
+      const meta = [t(event.type, event.type), material && t(material, labels(material, material)), roomLabel(event.room)].filter(Boolean).join(' · ')
+      return h('button', {
+        className: 'dn-library-card', type: 'button', 'aria-haspopup': 'dialog',
+        'data-library-event': event.type, onClick: () => openEvent(event),
+      },
+        h('span', { className: 'dn-library-card-thumb' }, thumb
+          ? h('img', { src: thumb, alt: '', loading: 'lazy' })
+          : h(Mark, { name: event.shareId ? 'send' : kindGlyph(item?.kind) })),
+        h('strong', null, event.title || item?.title || t('title')),
+        h('small', null, meta),
+        h('small', { className: 'dn-library-card-time' }, new Date(event.at).toLocaleString(locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })),
+      )
+    }
+
+    function LibraryTimelineResults({ view, path, revision, filtered, t, labels, locale, openEvent }) {
       const feed = useLibraryFeed(path, revision)
       const days = new Map()
       for (const event of feed.events) {
@@ -2203,12 +2280,15 @@ window.__ModuleLoader__.load({
         if (!days.has(day)) days.set(day, [])
         days.get(day).push(event)
       }
-      return h(React.Fragment, null,
-        h(LibraryFeedback, { request: feed.request, t, labels }),
-        days.size ? h('div', { className: 'dn-library-days', 'aria-label': t('timeline') },
-          [...days].map(([day, events]) => h('section', { className: 'dn-library-day', key: day },
-            h('h2', { className: 'dn-day' }, day),
-            h('ol', { className: 'dn-library-events' }, events.map((event) => {
+      const sections = [...days].map(([day, events]) => h('section', { className: 'dn-library-day', key: day },
+        h('h2', { className: 'dn-day' }, day),
+        view === 'grid'
+          ? h('div', { className: 'dn-library-grid' }, events.map((event) => {
+              const item = feed.items.get(event.itemId)
+              const version = item?.versions?.find((candidate) => candidate.id === event.versionId)
+              return h(LibraryCard, { key: event.id, event, item, version, t, labels, locale, openEvent })
+            }))
+          : h('ol', { className: 'dn-library-events' }, events.map((event) => {
               const item = feed.items.get(event.itemId)
               const version = item?.versions?.find((candidate) => candidate.id === event.versionId)
               const label = t(event.type, event.type)
@@ -2225,8 +2305,10 @@ window.__ModuleLoader__.load({
                 h(Stamp, { at: event.at, locale }),
               ))
             })),
-          )),
-        ) : feed.request.data && !feed.request.error
+      ))
+      return h(React.Fragment, null,
+        h(LibraryFeedback, { request: feed.request, t, labels }),
+        days.size ? h('div', { className: 'dn-library-days', 'aria-label': t('timeline') }, sections) : feed.request.data && !feed.request.error
           ? h(Empty, { glyph: 'library', title: t(filtered ? 'noMatches' : 'empty'), description: filtered ? null : t('emptyHint') }) : null,
         h(LibraryMore, { feed, t, labels }),
       )
@@ -2409,6 +2491,11 @@ window.__ModuleLoader__.load({
     const EMPTY_LIBRARY_FILTERS = { q: '', workspace: '', collection: '', sessionId: '', from: '', to: '' }
 
     function LibraryTimeline({ filters, changeFilters, revision, t, labels, locale, updated, openEvent, add, openMobileAccess }) {
+      const [view, setView] = useState(libraryView)
+      function switchView(next) {
+        setView(next)
+        try { globalThis.localStorage?.setItem(LIBRARY_VIEW_KEY, next) } catch { /* 内存态即可 */ }
+      }
       const metadata = usePoll(libraryPath('/state', { limit: 1 }), 10000)
       const auto = useAction()
       const toggledWorkspace = useRef(null)
@@ -2445,8 +2532,14 @@ window.__ModuleLoader__.load({
         )),
         h('div', { className: 'dn-library-scroll', 'aria-label': t('timeline') }, h('div', { className: 'dn-inner dn-library-inner' },
           h('div', { className: 'dn-library-controls' },
-            h('input', { className: 'dn-input', type: 'search', value: filters.q, maxLength: 256,
-              placeholder: t('search'), 'aria-label': t('search'), onChange: (event) => select('q')(event.target.value) }),
+            h('div', { className: 'dn-library-search' },
+              h('div', { className: 'dn-library-views', role: 'group', 'aria-label': t('viewMode') },
+                h(Button, { variant: view === 'list' ? 'small primary' : 'small', 'aria-pressed': view === 'list', onClick: () => switchView('list') }, t('viewList')),
+                h(Button, { variant: view === 'grid' ? 'small primary' : 'small', 'aria-pressed': view === 'grid', onClick: () => switchView('grid') }, t('viewGrid')),
+              ),
+              h('input', { className: 'dn-input', type: 'search', value: filters.q, maxLength: 256,
+                placeholder: t('search'), 'aria-label': t('search'), onChange: (event) => select('q')(event.target.value) }),
+            ),
             h('div', { className: 'dn-library-filters' },
               h(LibrarySelect, { label: t('workspace'), value: workspace, onChange: select('workspace') },
                 h('option', { value: '' }, t('workspaces')),
@@ -2480,7 +2573,7 @@ window.__ModuleLoader__.load({
             auto.error && workspace === toggledWorkspace.current ? h(Notice, { error: true }, auto.error) : null,
             sessionId ? h(LibraryCollect, { key: sessionId, sessionId, t, labels, updated, available: metadata.data?.collectionAvailable }) : null,
           ),
-          h(LibraryTimelineResults, { key: path, path, revision, filtered: active, t, labels, locale, openEvent }),
+          h(LibraryTimelineResults, { key: path, view, path, revision, filtered: active, t, labels, locale, openEvent }),
         )),
       )
     }
@@ -2638,6 +2731,46 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    function TextPreview({ href, t }) {
+      const [text, setText] = useState(null)
+      const [failed, setFailed] = useState(false)
+      useEffect(() => {
+        let alive = true
+        const controller = new AbortController()
+        fetch(href, { signal: controller.signal, cache: 'no-store' }).then((response) => {
+          if (!response.ok) throw new Error('HTTP ' + response.status)
+          return response.text()
+        }).then((content) => {
+          if (alive) setText(content.slice(0, 8000))
+        }).catch(() => {
+          if (alive) setFailed(true)
+        })
+        return () => { alive = false; controller.abort() }
+      }, [href])
+      if (failed) return null
+      if (text === null) return h('small', { role: 'status' }, t('loading'))
+      return h('pre', { className: 'dn-library-filetext', tabIndex: 0 }, text)
+    }
+
+    function LibraryFileDetail({ id, version, t, labels }) {
+      const files = version.files || []
+      return h('div', { className: 'dn-library-file-detail' }, files.map((file) => {
+        const href = API + libraryPath('/file', { id, versionId: version.id, fileId: file.id })
+        const name = file.name || ''
+        const image = /\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$/i.test(name)
+        const text = /\.(?:md|markdown|mdown|mdx|mkd|txt|json|ya?ml|csv|log)$/i.test(name)
+        return h('div', { key: file.id, className: 'dn-library-file' },
+          h('div', { className: 'dn-library-file-row' },
+            h('a', { className: 'dn-btn small', href, download: name }, h(Icon, { name: 'download', size: 15 }), name),
+            h('small', null, fmtSize(file.size)),
+            h('a', { className: 'dn-library-link', href: href + '&inline=1', target: '_blank', rel: 'noopener noreferrer' }, labels('view')),
+          ),
+          image ? h('img', { className: 'dn-library-preview', src: href + '&inline=1', alt: name, loading: 'lazy' }) : null,
+          text ? h(TextPreview, { href, t }) : null,
+        )
+      }))
+    }
+
     function LibrarySnapshot({ snapshot, t, labels, locale, getHref, attachmentHint = false }) {
       const entries = snapshot.entries || []
       const messages = snapshot.messages || []
@@ -2706,9 +2839,7 @@ window.__ModuleLoader__.load({
           h('h3', { className: 'dn-library-heading' }, version.title),
           url ? h('a', { className: 'dn-library-link', href: url, target: '_blank', rel: 'noopener noreferrer' }, url) : null,
           version.text ? h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, version.text) : null,
-          h(LibraryFiles, { files: version.files, t, labels, preview: true,
-            getHref: (fileId) => API + libraryPath('/file', { id, versionId: version.id, fileId }),
-          }),
+          version.files?.length ? h(LibraryFileDetail, { id, version, t, labels }) : null,
           tags.length ? h('div', { className: 'dn-acts', 'aria-label': t('tags') }, tags.map((tag) => h('span', { className: 'dn-badge', key: tag }, tag))) : null,
           collections.length ? h('div', { className: 'dn-acts' }, h('small', null, t('collection')),
             collections.map((collection) => h('span', { className: 'dn-badge', key: collection }, collection))) : null,
