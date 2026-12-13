@@ -3740,6 +3740,8 @@ window.__ModuleLoader__.load({
         box-shadow: 0 18px 45px -22px rgb(0 0 0 / .35); font: inherit; font-size: 13px;
       }
       .dn-plugin-item-actions { display: flex; gap: 4px; flex: none; }
+      .dn-plugin-item-row { cursor: pointer; }
+      .dn-plugin-item-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
       .dn-plugin-group { border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 6px; margin-top: 2px; }
       .dn-plugin-group summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; padding: 3px 0; }
       .dn-plugin-bubble.dragging { user-select: none; }
@@ -3951,12 +3953,23 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dn-plugin-panel-list' },
           source.error ? h(Notice, { error: true }, t('listError')) : null,
           source.data && !entries.length ? h('small', null, t(source.data.available === false ? 'noPluginManager' : 'noPortablePlugins')) : null,
-          usable.map((entry) => h('div', { key: entry.name, className: 'dn-plugin-item' },
+          usable.map((entry) => h('div', {
+            key: entry.name, className: 'dn-plugin-item dn-plugin-item-row', role: 'button', tabIndex: 0,
+            'aria-label': t('pluginBubbleOpen') + ' ' + (entry.title || entry.name),
+            onClick: () => void openPlugin(entry),
+            onKeyDown: (event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return
+              event.preventDefault()
+              void openPlugin(entry)
+            },
+          },
             itemCopy(entry),
-            h('div', { className: 'dn-plugin-item-actions' },
-              h(Button, { variant: 'small', disabled: action.busy,
-                onClick: () => { void openPlugin(entry) } }, t('pluginBubbleOpen')),
-              h(Button, { variant: 'small', disabled: action.busy, onClick: () => void share(entry) }, t('pluginBubbleShare')),
+            h('span', { className: 'dn-plugin-item-actions' },
+              h('button', {
+                type: 'button', className: 'dn-btn naked icon', disabled: action.busy,
+                'aria-label': t('pluginBubbleShare'), title: t('pluginBubbleShare'),
+                onClick: (event) => { event.stopPropagation(); void share(entry) },
+              }, h(Icon, { name: 'send', size: 15 })),
             ),
           )),
           background.length ? h('details', { className: 'dn-plugin-group' },
