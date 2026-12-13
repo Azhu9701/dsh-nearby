@@ -1827,27 +1827,39 @@ async function pluginHasUi(name) {
 
 async function collectPlugins(ctx, language = 'en') {
   const manager = getPluginManager(ctx)
-  if (!manager) return { available: false, entries: [], skipped: [] }
+  if (!manager) return { available: false, entries: [], skipped: [], installed: [] }
   let bundles = []
   try {
     bundles = await manager.listBundles()
   } catch {
-    return { available: false, entries: [], skipped: [] }
+    return { available: false, entries: [], skipped: [], installed: [] }
   }
   const entries = []
   const skipped = []
+  const installed = []
   for (const b of bundles) {
     const name = String((b && b.name) || '')
     if (!name) continue
-    if (b.installed !== true || b.removable === false) continue
+    if (b.installed !== true) continue
     const target = b.installTarget && typeof b.installTarget === 'object' ? b.installTarget : {}
     const spec = String(target.spec || b.source || '')
     const version = String(target.version || b.version || '')
+    const title = bundleLabel(b.meta?.title, language) || name
+    const portable = Boolean(spec) && !LOCAL_SPEC_RE.test(spec) && b.removable !== false
+    const entry = portable ? pluginEntry(spec.startsWith('github:') ? spec : name, version, b.enabled !== false) : null
+    installed.push({
+      name,
+      version,
+      enabled: b.enabled !== false,
+      title,
+      description: (bundleLabel(b.meta?.description, language) || bundleLabel(b.description, language)).slice(0, 160),
+      ui: await pluginHasUi(name),
+      portable: Boolean(portable && entry),
+    })
     if (!spec || LOCAL_SPEC_RE.test(spec)) {
       skipped.push({ name, reason: 'not-portable' })
       continue
     }
-    const entry = pluginEntry(spec.startsWith('github:') ? spec : name, version, b.enabled !== false)
     if (!entry) {
       skipped.push({ name, reason: 'bad-name' })
       continue
@@ -1856,13 +1868,14 @@ async function collectPlugins(ctx, language = 'en') {
       name: entry.name,
       version: entry.version,
       enabled: entry.enabled,
-      title: bundleLabel(b.meta?.title, language) || name,
+      title,
       description: (bundleLabel(b.meta?.description, language) || bundleLabel(b.description, language)).slice(0, 160),
-      ui: await pluginHasUi(entry.name),
+      ui: await pluginHasUi(name),
     })
   }
   entries.sort((a, b) => a.name.localeCompare(b.name))
-  return { available: true, entries, skipped }
+  installed.sort((a, b) => a.name.localeCompare(b.name))
+  return { available: true, entries, skipped, installed }
 }
 
 function encodePluginCode(entries) {

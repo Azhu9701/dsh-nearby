@@ -3859,14 +3859,27 @@ window.__ModuleLoader__.load({
     function findSidebarPlugin(label) {
       const wanted = String(label || '').replace(/\s+/g, ' ').trim()
       if (!wanted) return null
-      const nodes = [...document.querySelectorAll('button, a, [role="button"], [role="menuitem"]')]
-      return nodes.find((node) => {
-        if (node.closest('.dn-plugin-panel')) return false
-        const text = (node.textContent || '').replace(/\s+/g, ' ').trim()
-        if (text !== wanted && !text.startsWith(wanted + ' ')) return false
-        const rect = node.getBoundingClientRect()
-        return rect.width > 0 && rect.height > 0 && rect.left < 340
-      }) || null
+      const scopes = [document.querySelector('aside'), document.querySelector('nav')].filter(Boolean)
+      const roots = scopes.length ? scopes : [document]
+      const matches = []
+      for (const root of roots) {
+        for (const node of root.querySelectorAll('*')) {
+          const text = (node.textContent || '').replace(/\s+/g, ' ').trim()
+          if (text !== wanted && !text.startsWith(wanted + ' ') && !text.endsWith(' ' + wanted)) continue
+          let el = node
+          while (el && el !== root) {
+            const role = el.getAttribute?.('role')
+            if (el.tagName === 'BUTTON' || el.tagName === 'A' || role === 'button' || role === 'menuitem') {
+              const rect = el.getBoundingClientRect()
+              if (rect.width > 0 && rect.height > 0) matches.push(el)
+              break
+            }
+            el = el.parentElement
+          }
+        }
+      }
+      if (!matches.length) return null
+      return matches[0]
     }
 
     async function openSidebarPlugin(label) {
@@ -3894,7 +3907,8 @@ window.__ModuleLoader__.load({
       const [filter, setFilter] = useState('')
       const [note, setNote] = useState('')
       const [showBackground, setShowBackground] = useState(false)
-      const entries = (source.data?.entries || []).filter((entry) => {
+      const rows = source.data?.installed || source.data?.entries || []
+      const entries = rows.filter((entry) => {
         const needle = filter.trim().toLowerCase()
         if (!needle) return true
         return (entry.title || '').toLowerCase().includes(needle) || entry.name.toLowerCase().includes(needle)
@@ -3965,11 +3979,11 @@ window.__ModuleLoader__.load({
           },
             itemCopy(entry),
             h('span', { className: 'dn-plugin-item-actions' },
-              h('button', {
+              entry.portable ? h('button', {
                 type: 'button', className: 'dn-btn naked icon', disabled: action.busy,
                 'aria-label': t('pluginBubbleShare'), title: t('pluginBubbleShare'),
                 onClick: (event) => { event.stopPropagation(); void share(entry) },
-              }, h(Icon, { name: 'send', size: 15 })),
+              }, h(Icon, { name: 'send', size: 15 })) : null,
             ),
           )),
           background.length ? h('details', { className: 'dn-plugin-group' },

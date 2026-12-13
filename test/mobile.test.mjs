@@ -1267,3 +1267,15 @@ test('accepts base64 chunk uploads from the app bridge', async (t) => {
   assert.deepEqual(saved, body)
   assert.equal(done.item.sha256, createHash('sha256').update(saved).digest('hex').slice(0, 16))
 })
+
+
+test('lists every installed plugin with ui and portable flags', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const host = await startHost(t, directory)
+  const data = await expectJson(host.desktop('plugins?language=zh'))
+  assert.equal(data.available, true)
+  assert.deepEqual(data.installed.map(({ name }) => name), ['example-dsh-addon'])
+  assert.equal(data.installed[0].portable, true)
+  assert.equal(data.installed[0].ui, false)
+  assert.equal(data.entries.length, 1)
+})
