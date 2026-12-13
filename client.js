@@ -50,6 +50,8 @@ window.__ModuleLoader__.load({
       pluginBubbleBackground: ['后台插件', 'Background plugins'],
       pluginBubbleToggleFailed: ['开关没有生效，请重试。', 'The toggle did not apply. Try again.'],
       pluginBubbleDraggable: ['允许拖动气泡', 'Allow dragging the bubble'],
+      pluginBubbleSorted: ['按使用频率排序', 'Sorted by usage'],
+      pluginBubbleRecent: ['最近', 'Recent'],
       pluginBubbleShow: ['在会话左侧显示插件气泡', 'Show the plugin bubble beside the conversation'],
       pluginBubbleOff: ['未启用', 'disabled'],
       joinCode: ['房间码或邀请链接', 'Room code or invite link'],
@@ -1029,6 +1031,13 @@ window.__ModuleLoader__.load({
       check: 'm5 12 5 5 9-10',
       download: 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
       refresh: 'M20 11a8 8 0 1 0-2 6m2-12v6h-6',
+      search: 'M21 21l-4.2-4.2M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
+      chart: 'M4 20h16M7 20v-6m4 6V8m4 12v-9m4 9V5',
+      compass: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM15.5 8.5l-2.2 5.3-5.3 2.2 2.2-5.3z',
+      db: 'M12 3c3.9 0 7 1.3 7 3s-3.1 3-7 3-7-1.3-7-3 3.1-3 7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3',
+      code: 'M8 8l-4 4 4 4m8-8 4 4-4 4m-3-11-2 14',
+      clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2',
+      grid: 'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z',
     }
 
     function Icon({ name, size = 18 }) {
@@ -3724,37 +3733,88 @@ window.__ModuleLoader__.load({
       }
       .dn-native-collect-error { color: var(--dsw-alias-state-error-primary); }
       .dn-plugin-bubble {
-        position: fixed; left: 10px; top: 42%; z-index: 40;
-        width: 34px; height: 34px; border-radius: 50%;
-        border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-overlay);
-        color: var(--dsw-alias-brand-primary); display: grid; place-items: center; cursor: pointer;
-        box-shadow: 0 2px 10px -4px rgb(0 0 0 / .28);
+        position: fixed; z-index: 40; width: 36px; height: 36px; border-radius: 50%;
+        border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1);
+        color: var(--dsw-alias-brand-primary); display: grid; place-items: center; cursor: grab;
+        box-shadow: 0 1px 2px rgb(31 43 36 / .06), 0 6px 18px -10px rgb(31 43 36 / .35);
+        transition: transform .16s cubic-bezier(.2, .9, .3, 1), box-shadow .16s ease;
       }
-      .dn-plugin-bubble:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-plugin-bubble:hover { transform: scale(1.06); }
       .dn-plugin-bubble:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .dn-plugin-panel {
-        position: fixed; z-index: 41; width: min(340px, calc(100vw - 72px));
-        max-height: min(64vh, 480px); display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
-        gap: 8px; padding: 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px;
-        background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary);
-        box-shadow: 0 18px 45px -22px rgb(0 0 0 / .35); font: inherit; font-size: 13px;
-      }
-      .dn-plugin-item-actions { display: flex; gap: 4px; flex: none; }
-      .dn-plugin-item-row { cursor: pointer; }
-      .dn-plugin-item-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
-      .dn-plugin-group { border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 6px; margin-top: 2px; }
-      .dn-plugin-group summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; padding: 3px 0; }
       .dn-plugin-bubble.dragging { user-select: none; }
-      .dn-plugin-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .dn-plugin-panel {
+        position: fixed; z-index: 41; width: min(364px, calc(100vw - 76px));
+        max-height: min(70vh, 560px); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+        gap: 10px; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 18px;
+        background: linear-gradient(180deg, var(--dsw-alias-bg-layer-1), var(--dsw-alias-bg-overlay));
+        color: var(--dsw-alias-label-primary);
+        box-shadow: 0 2px 6px rgb(31 43 36 / .04), 0 30px 70px -30px rgb(31 43 36 / .4);
+        font: inherit; font-size: 13px; transform-origin: 0 26%;
+        animation: dnBubbleIn .22s cubic-bezier(.16, 1, .3, 1) both;
+      }
+      @keyframes dnBubbleIn { from { opacity: 0; transform: translateY(12px) scale(.955); } to { opacity: 1; transform: none; } }
+      .dn-plugin-panel-head { display: flex; align-items: center; gap: 8px; padding: 1px 2px; }
+      .dn-plugin-panel-head strong { font-size: 13px; }
+      .dn-plugin-hint { margin-inline-start: auto; color: var(--dsw-alias-label-secondary); font-size: 10.5px; }
+      .dn-plugin-search {
+        width: 100%; height: 36px; padding: 0 13px; border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
+        font: inherit; outline: none; transition: border-color .16s, box-shadow .16s;
+      }
+      .dn-plugin-search:focus {
+        border-color: var(--dsw-alias-border-selected);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
+      }
+      .dn-plugin-section { font-size: 10.5px; color: var(--dsw-alias-label-secondary); letter-spacing: .05em; padding: 2px 10px; }
       .dn-plugin-panel-list { overflow: auto; overscroll-behavior: contain; display: grid; gap: 2px; scrollbar-width: thin; }
       .dn-plugin-item {
-        display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center;
-        padding: 7px 9px; border-radius: 9px;
+        display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 11px; align-items: center;
+        padding: 7px 10px; border-radius: 13px;
+        transition: background .16s ease, transform .16s ease, box-shadow .16s ease;
       }
-      .dn-plugin-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
-      .dn-plugin-item-copy { display: grid; gap: 2px; min-width: 0; }
-      .dn-plugin-item strong { font-size: 13px; overflow-wrap: anywhere; }
-      .dn-plugin-item small { font-size: 11.5px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+      .dn-plugin-item-row { cursor: pointer; }
+      .dn-plugin-item-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+      .dn-plugin-item-row:hover {
+        background: var(--dsw-alias-interactive-bg-hover); transform: translateY(-1px);
+        box-shadow: 0 8px 18px -12px rgb(31 43 36 / .3);
+      }
+      .dn-plugin-item-row:hover .dn-plugin-icon { transform: scale(1.05) rotate(-2deg); }
+      .dn-plugin-icon {
+        width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center;
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-1));
+        color: var(--dsw-alias-brand-primary); transition: transform .16s ease;
+      }
+      .dn-plugin-icon .dn-icon { width: 16px; height: 16px; }
+      .dn-plugin-item-copy { display: grid; gap: 0; min-width: 0; }
+      .dn-plugin-item-copy strong { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; line-height: 1.35; }
+      .dn-plugin-item-copy small { font-size: 11px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; line-height: 1.3; }
+      .dn-plugin-recent {
+        font-size: 10px; color: var(--dsw-alias-brand-primary);
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
+        padding: 1px 6px; border-radius: 5px; letter-spacing: .02em;
+      }
+      .dn-plugin-share {
+        width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px;
+        background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer;
+        opacity: 0; transform: translateX(4px);
+        transition: opacity .14s ease, transform .14s ease, background .14s ease;
+      }
+      .dn-plugin-item:hover .dn-plugin-share { opacity: 1; transform: none; }
+      .dn-plugin-share:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-brand-primary); }
+      .dn-plugin-share:disabled { cursor: default; opacity: .4; }
+      .dn-plugin-item-actions { display: flex; gap: 4px; flex: none; }
+      .dn-plugin-group { border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 6px; margin-top: 2px; }
+      .dn-plugin-group summary {
+        display: flex; align-items: center; gap: 6px; cursor: pointer;
+        color: var(--dsw-alias-label-secondary); font-size: 11px; padding: 5px 10px; border-radius: 9px;
+      }
+      .dn-plugin-group summary:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-plugin-group summary::-webkit-details-marker { display: none; }
+      .dn-plugin-row { animation: dnRowIn .26s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--i) * 26ms); }
+      @keyframes dnRowIn { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        .dn-plugin-panel, .dn-plugin-row { animation: none !important; opacity: 1 !important; transform: none !important; }
+      }
       @media (max-width: 760px) { .dn-native-action-label { display: none; } }
     `
 
@@ -3847,6 +3907,46 @@ window.__ModuleLoader__.load({
       window.dispatchEvent(new CustomEvent('dsh-nearby-bubble'))
     }
 
+    const PLUGIN_USAGE_KEY = 'dsh-nearby.plugin-usage'
+    const PLUGIN_USAGE_FRESH = 24 * 60 * 60 * 1000
+
+    function pluginUsage() {
+      try {
+        return JSON.parse(globalThis.localStorage?.getItem(PLUGIN_USAGE_KEY) || '{}') || {}
+      } catch {
+        return {}
+      }
+    }
+
+    function recordPluginUse(name) {
+      try {
+        const usage = pluginUsage()
+        usage[name] = { count: (usage[name]?.count || 0) + 1, last: Date.now() }
+        globalThis.localStorage?.setItem(PLUGIN_USAGE_KEY, JSON.stringify(usage))
+      } catch {
+        /* 内存态即可 */
+      }
+    }
+
+    function pluginGlyph(entry) {
+      const text = ((entry?.title || '') + ' ' + (entry?.name || '')).toLowerCase()
+      const rules = [
+        [/洞察台|insight.?deck/, 'grid'],
+        [/上下文|context/, 'card'],
+        [/market|市场/, 'plugin'],
+        [/im|助理|assistant/, 'message'],
+        [/task|任务/, 'clock'],
+        [/review|评审/, 'code'],
+        [/search|搜索/, 'search'],
+        [/ops|运维/, 'chart'],
+        [/nearby|邻座/, 'invite'],
+        [/compass|罗盘/, 'compass'],
+        [/soul|百师|书/, 'library'],
+        [/odoo|数据/, 'db'],
+      ]
+      return rules.find(([pattern]) => pattern.test(text))?.[1] || 'plugin'
+    }
+
     function pluginBubbleDraggable() {
       try { return globalThis.localStorage?.getItem(PLUGIN_BUBBLE_DRAG_KEY) !== 'off' } catch { return true }
     }
@@ -3913,9 +4013,16 @@ window.__ModuleLoader__.load({
         if (!needle) return true
         return (entry.title || '').toLowerCase().includes(needle) || entry.name.toLowerCase().includes(needle)
       })
-      const usable = entries.filter((entry) => entry.ui === true)
-      const background = entries.filter((entry) => entry.ui !== true)
+      const usage = pluginUsage()
+      const byUsage = (left, right) => {
+        const a = usage[left.name] || {}
+        const b = usage[right.name] || {}
+        return (b.count || 0) - (a.count || 0) || (b.last || 0) - (a.last || 0) || (left.title || left.name).localeCompare(right.title || right.name)
+      }
+      const usable = entries.filter((entry) => entry.ui === true).sort(byUsage)
+      const background = entries.filter((entry) => entry.ui !== true).sort(byUsage)
       async function openPlugin(entry) {
+        recordPluginUse(entry.name)
         const label = entry.title || entry.name
         if (await openSidebarPlugin(label)) {
           onClose()
@@ -3958,17 +4065,20 @@ window.__ModuleLoader__.load({
       },
         h('div', { className: 'dn-plugin-panel-head' },
           h('strong', null, t('pluginBubbleTitle')),
+          h('span', { className: 'dn-plugin-hint' }, t('pluginBubbleSorted')),
           h('button', { type: 'button', className: 'dn-btn naked icon', 'aria-label': t('dismiss'), onClick: onClose }, h(Icon, { name: 'close' })),
         ),
         note ? h(Notice, null, note) : null,
         action.error ? h(Notice, { error: true }, action.error) : null,
-        h('input', { className: 'dn-input', type: 'search', value: filter, placeholder: t('search'),
+        h('input', { className: 'dn-plugin-search', type: 'search', value: filter, placeholder: t('search'),
           onChange: (event) => setFilter(event.target.value) }),
         h('div', { className: 'dn-plugin-panel-list' },
           source.error ? h(Notice, { error: true }, t('listError')) : null,
           source.data && !entries.length ? h('small', null, t(source.data.available === false ? 'noPluginManager' : 'noPortablePlugins')) : null,
-          usable.map((entry) => h('div', {
+          usable.length ? h('div', { className: 'dn-plugin-section' }, t('pluginBubbleUsable')) : null,
+          usable.map((entry, index) => h('div', {
             key: entry.name, className: 'dn-plugin-item dn-plugin-item-row', role: 'button', tabIndex: 0,
+            style: { '--i': String(index) },
             'aria-label': t('pluginBubbleOpen') + ' ' + (entry.title || entry.name),
             onClick: () => void openPlugin(entry),
             onKeyDown: (event) => {
@@ -3977,10 +4087,12 @@ window.__ModuleLoader__.load({
               void openPlugin(entry)
             },
           },
+            h('span', { className: 'dn-plugin-icon' }, h(Icon, { name: pluginGlyph(entry), size: 16 })),
             itemCopy(entry),
+            (usage[entry.name]?.last || 0) > Date.now() - PLUGIN_USAGE_FRESH ? h('span', { className: 'dn-plugin-recent' }, t('pluginBubbleRecent')) : null,
             h('span', { className: 'dn-plugin-item-actions' },
               entry.portable ? h('button', {
-                type: 'button', className: 'dn-btn naked icon', disabled: action.busy,
+                type: 'button', className: 'dn-plugin-share', disabled: action.busy,
                 'aria-label': t('pluginBubbleShare'), title: t('pluginBubbleShare'),
                 onClick: (event) => { event.stopPropagation(); void share(entry) },
               }, h(Icon, { name: 'send', size: 15 })) : null,

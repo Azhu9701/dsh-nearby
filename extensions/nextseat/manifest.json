@@ -1,6 +1,6 @@
 {
   "name": "邻座 NextSeat",
-  "version": "0.12.13",
+  "version": "0.12.14",
   "apiVersion": "1",
   "capabilities": [
     "host.data",
