@@ -42,7 +42,9 @@ NextSeat shrinks it to one step: **open a room and hand over the QR code.**
 | Local plugin sharing | Plugins installed from a folder (`link:` / `file:`) can be packed whole into the room; the other side downloads and installs them as a local plugin in one click |
 | Join by share code | Type the 4-digit room code in the panel to match a room on the same Wi-Fi, or paste the full link |
 | Room notes | Host and guests can leave a line, visible to everyone like a whiteboard |
-| Library | Browse materials, versions and conversation sources by date, then choose a version to share |
+| Library | Keeps delivered artifacts with their sources; the timeline has list and grid views, and details preview images inline plus PDFs, video, audio and code text without downloading |
+| Plugin bubble | A floating bubble on the left edge of a conversation lists every installed plugin, sorted by usage; click a name to open that plugin's own UI, or copy its install code to share |
+| Join from the mobile app | Enter a room code in the mobile extension to join inside the app, read and post, and send files up to 8 MiB without switching to a browser |
 | Nearby discovery | Other NextSeat instances on the same Wi-Fi show up under "Nearby" — one click to join, no QR needed |
 | Remote host | Optional Cloudflare quick tunnel when you are away; the room gets an https link for people on site |
 | Agent tools | `nearby_room` / `nearby_share` / `nearby_inbox` — the model can open rooms, share things and read the inbox |
@@ -88,7 +90,8 @@ All guests share the quota. Guests receive a chat link and can start new calls u
 ### Library and conversation sharing
 
 - On the computer, open **NextSeat → Library → Add** to save Markdown, PDFs, images, videos or other files. You can also choose a skill or plugin from the local catalog, save an item from a room or inbox, or add your own note, link or prompt. Search the timeline or filter by workspace, source conversation, date or collection.
-- **Auto-archive** saves new DSH deliverables with their sources for registered workspaces. It is on by default and keeps any earlier opt-outs. **Collect from conversation** lets the configured DSH model review recent delivered file names and descriptions, then saves the selected available files locally. Open any result to see earlier versions and its source.
+- **Auto-archive** saves delivered DSH files with their sources for registered workspaces. It is on by default and keeps any earlier opt-outs. **Collect from conversation** lets the configured DSH model review recent delivered file names and descriptions, then saves the selected available files locally. Open any result to see earlier versions and its source.
+- The timeline switches between **list and grid** views (remembered). Details show images inline and preview PDFs, video, audio and code or text files without downloading them.
 - In a conversation, click **Share to NextSeat**, select messages and review what guests will see before sending to the room. Use **Add attachment → Choose from library** in the room to share a specific artifact version. Message-only shares stay in the room. For mixed shares, the library history retains the chosen artifacts and attachments. Older conversation archives remain on disk and are hidden from the library and search.
 - A desktop session authenticated as the DSH owner can manage the library and grant read-only access to paired phones. Room guests can read the copies shared to their room.
 
@@ -98,9 +101,20 @@ The mobile home screen is available from NextSeat **0.12.2**. Install NextSeat a
 
 - **Browse the library** (NextSeat **0.12.3** or newer). Tap **Library** on the mobile home screen. For first use, generate a one-time code under **NextSeat → Library → Mobile access** on the computer and enter it on your phone. Search that computer's timeline, view older versions, sources and room share records, and save original attachments up to 8 MiB. You can revoke access from the computer. The paired device needs DSH file read and write permission.
 - **Choose where to send.** The **Computer inbox** is selected by default. Visits to a room do not expose the inbox. To share with guests, tap the room under **Send to**. Each destination keeps its own draft, and you can move an unsent draft to the inbox after closing a room. If you allow the app to save drafts, notes and prompts are restored when you select the original computer again. Pick files again after leaving the extension.
-- **Share and invite.** Pick a file, write a note or prompt, or select a skill or plugin from the paired computer, all from the home screen. Use **Open a room** to create a guest room and then **Invite guests** to see the code, QR code, invitation link, and settings. Use **Join a room** with someone else's room code or invitation link. The newest items for the selected destination appear below the composer.
+- **Share and invite.** Pick a file, write a note or prompt, or select a skill or plugin from the paired computer, all from the home screen. Use **Open a room** to create a guest room and then **Invite guests** to see the code, QR code, invitation link, and settings. Use **Join a room** with someone else's room code or invitation link; from **0.12.13** the extension joins the room in the app, so you can read, post and send files up to 8 MiB without opening a browser. The newest items for the selected destination appear below the composer.
 - **Confirm installations.** Preview a received ZIP or plugin code and submit an installation request. To approve or decline it, open the **Computer inbox** in NextSeat on the computer or use **Computer plugins → NextSeat → Computer inbox** in the app with device management permission. Installation runs on the selected computer. The result appears in the extension's inbox.
 - **Transfer larger files.** The extension can pick or save files up to 8 MiB each. For larger files, open NextSeat on the receiving computer or choose **Computer inbox** or **Room** under **Computer plugins → NextSeat** in the app with device management permission. If the connection limits upload size, upload directly on the receiving computer.
+
+### Plugin bubble in conversations
+
+A floating bubble sits on the left edge of a DSH conversation and opens a list of **every installed plugin**:
+
+- Sorted by usage; plugins used in the last 24 hours carry a small "Recent" tag. Click a plugin name to open that plugin's own UI.
+- The share icon on the right copies the plugin's install code, ready to paste into a NextSeat room or inbox.
+- Plugins without any UI stay in a collapsed "Background plugins" group with just their name and an enable switch.
+- The bubble can be dragged and remembers its position. Use **NextSeat settings** in the panel sidebar to hide the bubble or turn dragging off.
+
+These preferences stay on your computer.
 
 ### Share plugin sets and local plugins
 
