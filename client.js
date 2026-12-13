@@ -1796,6 +1796,8 @@ window.__ModuleLoader__.load({
         void action.run(async () => {
           const result = await post('/model-chat/caileme-login/start', { roomId: room.id, budget: Number(budget), restart })
           caileme.setData(result)
+          const url = httpUrl(result.login?.url)
+          if (url) window.open(url, '_blank', 'noopener,noreferrer')
         }, explain)
       }
       const [remote, setRemote] = useState(false)
