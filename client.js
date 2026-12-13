@@ -38,6 +38,22 @@ window.__ModuleLoader__.load({
       roomAudience: ['房间访客可见', 'Visible to room guests'],
       inboxAudience: ['房间访客看不到', 'Private from room guests'],
       join: ['加入房间', 'Join a room'],
+      appSettings: ['邻座设置', 'NextSeat settings'],
+      appSettingsHint: ['插件气泡贴在会话页面左缘，点开可以查看并分享已安装的插件。', 'The plugin bubble sits on the left edge of a conversation; open it to browse and share installed plugins.'],
+      pluginBubbleTitle: ['已安装插件', 'Installed plugins'],
+      pluginBubbleShare: ['复制插件码', 'Copy plugin code'],
+      pluginBubbleCopied: ['已复制 {name} 的插件码，可以发到邻座房间。', 'Copied the code for {name}. Paste it into a NextSeat room.'],
+      pluginBubbleCopyFailed: ['复制失败，请重试。', 'Could not copy. Try again.'],
+      pluginBubbleOpen: ['打开', 'Open'],
+      pluginBubbleOpenPanel: ['打开邻座面板', 'Open NextSeat panel'],
+      pluginBubbleUsable: ['可直接使用', 'Ready to open'],
+      pluginBubbleBackground: ['后台插件', 'Background plugins'],
+      pluginBubbleToggleFailed: ['开关没有生效，请重试。', 'The toggle did not apply. Try again.'],
+      pluginBubbleDraggable: ['允许拖动气泡', 'Allow dragging the bubble'],
+      pluginBubbleSorted: ['按使用频率排序', 'Sorted by usage'],
+      pluginBubbleRecent: ['最近', 'Recent'],
+      pluginBubbleShow: ['在会话左侧显示插件气泡', 'Show the plugin bubble beside the conversation'],
+      pluginBubbleOff: ['未启用', 'disabled'],
       joinCode: ['房间码或邀请链接', 'Room code or invite link'],
       joinPlaceholder: ['输入四位房间码，或粘贴链接', 'Enter a four-digit code or paste a link'],
       joining: ['正在查找…', 'Finding the room…'],
@@ -72,6 +88,64 @@ window.__ModuleLoader__.load({
       minute: ['分', 'min'],
       second: ['秒', 's'],
       invite: ['邀请访客', 'Invite guests'],
+      cailemeChat: ['分享模型额度', 'Share model access'],
+      cailemeLoginBudget: ['授权上限（元）', 'Authorization limit (CNY)'],
+      cailemeLoginStart: ['登录采了么并授权', 'Sign in to Caileme and authorize'],
+      cailemeLoginOpen: ['打开采了么授权页', 'Open Caileme authorization'],
+      cailemeLoginWaiting: ['请在本机浏览器完成采了么授权。', 'Finish authorization in a browser on this computer.'],
+      cailemeLoginCountdown: ['授权链接剩余时间', 'Time left to authorize'],
+      cailemeLoginRetry: ['重新授权', 'Restart authorization'],
+      cailemeLoginExpired: ['授权链接已过期。重新授权可继续使用浏览器登录态。', 'This link expired. Restart authorization to reuse your browser sign-in.'],
+      cailemeLoginCancelled: ['授权已取消，可以重新授权。', 'Authorization was cancelled. You can restart it.'],
+      cailemeLoginExchangeFailed: ['未能换取授权令牌，请重新授权。', 'The authorization token could not be retrieved. Authorize again.'],
+      cailemeLoginManage: ['管理采了么授权', 'Manage Caileme authorizations'],
+      cailemeLoginReady: ['采了么授权已完成。', 'Caileme authorization is ready.'],
+      cailemeLoginFailed: ['授权未完成，请重试。', 'Authorization did not complete. Try again.'],
+      cailemeChatHint: ['在采了么创建一把专用令牌，设置有限额度和到期时间。同一 Wi‑Fi 的访客扫码就能聊，共用这把令牌的额度。', 'Create a dedicated Caileme key with a finite quota and expiration. Guests on the same Wi-Fi can scan to chat and share this key’s quota.'],
+      cailemeChatTokenPage: ['打开采了么令牌页', 'Open Caileme tokens'],
+      cailemeChatKey: ['采了么限额令牌', 'Limited Caileme key'],
+      cailemeChatModel: ['模型 ID', 'Model ID'],
+      cailemeChatCreate: ['生成聊天二维码', 'Create chat QR code'],
+      modelInviteRemote: ['跨网络邀请到对方当前会话', 'Invite into a session across networks'],
+      modelInviteCreate: ['生成远程邀请', 'Create remote invitation'],
+      modelInviteHttps: ['远程邀请需要邻座的 HTTPS 跨网络通道。请检查跨网络邀请状态后重试。', 'Remote invites require NextSeat’s HTTPS tunnel. Check the cross-network invitation and retry.'],
+      modelInviteUse: ['使用分享模型', 'Use shared model'],
+      modelInviteUseHint: ['从剪贴板领取邻座邀请并切换当前会话。使用期间，本会话的请求和所需上下文会发给分享方的模型。', 'Read a NextSeat invite from the clipboard and switch this session. Requests and their context go to the sharer’s model.'],
+      modelInvitePaste: ['粘贴邻座远程邀请链接', 'Paste the NextSeat remote invitation'],
+      modelInviteInvalid: ['没有找到可用的邻座远程邀请链接。', 'No valid NextSeat remote invite was found.'],
+      modelInviteEnded: ['邀请已到期，或房主关闭了分享。', 'The invite expired or the host closed the share.'],
+      modelInviteClaimed: ['这张邀请已被领取。', 'This invite has already been claimed.'],
+      modelInviteUnavailable: ['无法领取邀请，请检查对方的邻座是否在线。', 'Could not claim the invite. Check the host’s NextSeat connection.'],
+      modelInviteUnsupported: ['当前 DeepSeek Harness 配置无法切换到共享模型。', 'This DeepSeek Harness setup cannot switch to a shared model.'],
+      modelInviteSelected: ['下一条消息使用', 'Next message will use'],
+      modelInviteRestore: ['切回原模型', 'Switch back'],
+      cailemeChatStop: ['停用聊天链接', 'Disable chat link'],
+      cailemeChatLink: ['聊天链接', 'Chat link'],
+      cailemeChatQuota: ['最近核对的令牌余额', 'Last checked key balance'],
+      cailemeChatExpiry: ['聊天到期时间', 'Chat expires'],
+      cailemeChatLimits: ['请在采了么给这把令牌设有限额度和到期时间。', 'Set a finite quota and expiration for this key in Caileme.'],
+      cailemeChatBadKey: ['令牌无效，或已无法从采了么读取用量。', 'Caileme did not accept this key or could not return its quota.'],
+      cailemeChatBadModel: ['请填写这把令牌可用的模型 ID。', 'Enter a model ID available to this key.'],
+      cailemeChatNoLan: ['这台电脑没有可用的局域网地址。', 'This computer has no LAN address for sharing.'],
+      cailemeChatEnded: ['令牌已过期，或房间已关闭。', 'The key expired or the room closed.'],
+      cailemeChatLinkEnded: ['聊天链接已到期。', 'The chat link expired.'],
+      cailemeChatUsed: ['这把令牌的额度已用完。', 'This key has exhausted its quota.'],
+      cailemeChatExists: ['这个房间已有聊天链接，或正在生成。', 'This room already has a chat link or is creating one.'],
+      cailemeChatOwner: ['只有房主能管理模型额度。', 'Only the owner can manage model access.'],
+      cailemeChatError: ['暂时无法设置聊天，请检查连接后重试。', 'Chat setup is unavailable. Check your connection and retry.'],
+      modelChatSource: ['额度来源', 'Quota source'],
+      magpieChatHint: ['邻座会为同一 Wi‑Fi 的访客签发短期密钥。所有访客共用 token 上限，关房立即停止聊天。', 'NextSeat issues a short-lived key for guests on the same Wi-Fi. Guests share the token limit, and closing the room ends chat.'],
+      magpieChatTokens: ['Token 上限', 'Token limit'],
+      magpieChatMinutes: ['有效期（分钟）', 'Expires in (minutes)'],
+      magpieChatModel: ['选择聊天模型', 'Choose a chat model'],
+      magpieChatModelGone: ['该模型已不可用，请刷新模型列表并重新选择。', 'This model is no longer available. Refresh the list and choose again.'],
+      magpieChatModelsEmpty: ['Magpie 里没有可用的文字聊天模型。', 'Magpie has no text chat models.'],
+      magpieChatUnavailable: ['连不上本机 Magpie，请确认它已启动。', 'Could not reach local Magpie. Check that it is running.'],
+      magpieChatSharing: ['请在 Magpie → 设置 → 网络与共享中开启局域网共享，以验证访客请求使用受限密钥。', 'In Magpie → Settings → Network and sharing, enable local network sharing so guest calls require a limited key.'],
+      magpieChatStrict: ['本机 Magpie 未拒绝无效密钥，无法安全签发。', 'This Magpie gateway accepted an invalid key. Limited sharing is unavailable.'],
+      magpieChatBudget: ['请填写有效的 token 上限和有效期。', 'Enter a valid token limit and lifetime.'],
+      magpieChatShort: ['房间剩余时间不足 1 分钟，请重新开房。', 'The room has less than a minute left. Open a new room.'],
+      magpieChatStopped: ['聊天链接已停用。Magpie 未确认撤销短期密钥，密钥仍会按时到期。', 'The chat link is disabled. Magpie did not confirm revocation. The key will still expire.'],
       settings: ['房间设置', 'Room settings'],
       participants: ['房间里的人', 'Room visitors'],
       online: ['在线', 'Online'],
@@ -279,6 +353,10 @@ window.__ModuleLoader__.load({
       mobileAccessRevoking: ['正在撤销手机访问…', 'Revoking phone access…'],
       mobileAccessRevoked: ['已撤销所有手机访问，未使用的授权码已失效。', 'All phone access was revoked and any unused code has expired.'],
       mobileAccessRevokeError: ['无法撤销手机访问，请重试。', 'Could not revoke phone access. Try again.'],
+      viewMode: ['视图', 'View'],
+      viewList: ['列表', 'List'],
+      viewGrid: ['网格', 'Grid'],
+      loading: ['读取中…', 'Loading…'],
       timeline: ['资料时间线', 'Library timeline'],
       search: ['搜索资料、正文或标签', 'Search library content or tags'],
       workspace: ['工作区', 'Workspace'],
@@ -827,6 +905,50 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary); white-space: pre-wrap; overflow-wrap: anywhere;
       }
       .dn-library-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      .dn-library-search { display: flex; gap: 8px; align-items: center; }
+      .dn-library-search .dn-input { flex: 1 1 auto; min-width: 0; }
+      .dn-library-views { display: inline-flex; gap: 4px; flex: none; }
+      .dn-library-views .dn-btn { min-height: 37px; }
+      .dn-library-grid {
+        display: grid; gap: 10px;
+        grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+      }
+      .dn-library-card {
+        display: grid; gap: 5px; align-content: start; padding: 10px; width: 100%;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px;
+        background: var(--dsw-alias-bg-layer-1); color: inherit; font: inherit;
+        text-align: start; cursor: pointer;
+      }
+      .dn-library-card:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-library-card:focus-visible { outline-offset: 1px; }
+      .dn-library-card-thumb {
+        display: grid; place-items: center; height: 96px; overflow: hidden;
+        border-radius: 9px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
+      }
+      .dn-library-card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+      .dn-library-card strong {
+        font-size: 13px; overflow-wrap: anywhere; display: -webkit-box;
+        -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+      }
+      .dn-library-card small { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+      .dn-library-card-time { font-variant-numeric: tabular-nums; }
+      .dn-library-preview {
+        display: block; max-width: min(100%, 420px); max-height: 300px;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px;
+      }
+      .dn-library-filetext {
+        margin: 0; padding: 8px 10px; max-height: 300px; overflow: auto;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px;
+        background: var(--dsw-alias-bg-layer-2);
+        font: 12.5px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+      }
+      .dn-library-file-detail { display: grid; gap: 8px; }
+      .dn-library-pdf {
+        width: 100%; height: 420px; border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 9px; background: var(--dsw-alias-bg-base);
+      }
+      .dn-library-audio { width: 100%; max-width: 420px; }
+      .dn-library-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; overflow-wrap: anywhere; }
       .dn-library-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; overflow-wrap: anywhere; }
       .dn-library-files li .dn-btn { max-width: 100%; text-align: start; }
       .dn-library-picker-item { display: grid; align-items: stretch; gap: 5px; cursor: default; }
@@ -909,6 +1031,13 @@ window.__ModuleLoader__.load({
       check: 'm5 12 5 5 9-10',
       download: 'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
       refresh: 'M20 11a8 8 0 1 0-2 6m2-12v6h-6',
+      search: 'M21 21l-4.2-4.2M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
+      chart: 'M4 20h16M7 20v-6m4 6V8m4 12v-9m4 9V5',
+      compass: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM15.5 8.5l-2.2 5.3-5.3 2.2 2.2-5.3z',
+      db: 'M12 3c3.9 0 7 1.3 7 3s-3.1 3-7 3-7-1.3-7-3 3.1-3 7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3',
+      code: 'M8 8l-4 4 4 4m8-8 4 4-4 4m-3-11-2 14',
+      clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2',
+      grid: 'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z',
     }
 
     function Icon({ name, size = 18 }) {
@@ -1712,6 +1841,154 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function MagpieChatModels({ roomId, t, model, setModel, disabled }) {
+      const source = useOnce('/model-chat/magpie-models?' + new URLSearchParams({ roomId }), roomId)
+      if (source.error) return h(React.Fragment, null,
+        h(Notice, { error: true }, t('magpieChatUnavailable')), h(Button, { onClick: source.retry }, t('refresh')))
+      if (!source.data) return h('small', { role: 'status' }, t('loading'))
+      return h(React.Fragment, null,
+        source.data.models.length ? h('label', null, t('magpieChatModel'), h('select', {
+          className: 'dn-select', required: true, value: model, disabled, onChange: (event) => setModel(event.target.value),
+        }, h('option', { value: '' }, t('magpieChatModel')), ...source.data.models.map(({ id, label }) =>
+          h('option', { key: id, value: id }, id === label ? id : `${label} · ${id}`)))) : h(Notice, null, t('magpieChatModelsEmpty')),
+        h(Button, { variant: 'small', disabled, onClick: () => { setModel(''); source.retry() } }, t('refresh')),
+      )
+    }
+
+    function ModelChat({ room, t, copy }) {
+      const source = useOnce('/model-chat?' + new URLSearchParams({ roomId: room.id }), room.id)
+      const action = useAction()
+      const [provider, setProvider] = useState('caileme')
+      const [budget, setBudget] = useState('1')
+      const caileme = usePoll('/model-chat/caileme-login?' + new URLSearchParams({ roomId: room.id }), 1000, provider === 'caileme')
+      const login = caileme.data?.login
+      const secondsLeft = login?.expiresAt ? Math.max(0, Math.ceil((login.expiresAt - Date.now()) / 1000)) : null
+      function authorize(restart = false) {
+        void action.run(async () => {
+          const result = await post('/model-chat/caileme-login/start', { roomId: room.id, budget: Number(budget), restart })
+          caileme.setData(result)
+          const url = httpUrl(result.login?.url)
+          if (url) window.open(url, '_blank', 'noopener,noreferrer')
+        }, explain)
+      }
+      const [remote, setRemote] = useState(false)
+      const [model, setModel] = useState('')
+      const [tokens, setTokens] = useState('20000')
+      const maxMinutes = Math.max(0, Math.floor((room.expiresAt - Date.now()) / 60000))
+      const [minutes, setMinutes] = useState(() => String(Math.max(1, Math.min(30, maxMinutes))))
+      const [revokeFailed, setRevokeFailed] = useState(false)
+      const [result, setResult] = useState(undefined)
+      const [expiredUrl, setExpiredUrl] = useState('')
+      const share = result === undefined ? source.data?.share : result
+      const expired = share && expiredUrl === share.url
+      useEffect(() => {
+        if (!share) return
+        const timer = setTimeout(() => setExpiredUrl(share.url), Math.max(0, share.expiresAt - share.serverNow))
+        return () => clearTimeout(timer)
+      }, [share])
+      function explain(error) {
+        return t({
+          'caileme-token-needs-limits': 'cailemeChatLimits',
+          'caileme-token-invalid': 'cailemeChatBadKey',
+          'caileme-token-rejected': 'cailemeChatBadKey',
+          'caileme-model-denied': 'cailemeChatBadModel',
+          'magpie-model-denied': 'magpieChatModelGone',
+          'magpie-unavailable': 'magpieChatUnavailable',
+          'magpie-sharing-required': 'magpieChatSharing',
+          'magpie-strict-auth-required': 'magpieChatStrict',
+          'magpie-invalid-budget': 'magpieChatBudget',
+          'magpie-room-too-short': 'magpieChatShort',
+          'chat-no-lan': 'cailemeChatNoLan',
+          'model-invite-no-https': 'modelInviteHttps',
+          'chat-ended': 'cailemeChatEnded',
+          'room-changed': 'cailemeChatEnded',
+          'chat-quota-used': 'cailemeChatUsed',
+          'chat-already-open': 'cailemeChatExists',
+          'owner-required': 'cailemeChatOwner',
+        }[error?.code] || 'cailemeChatError')
+      }
+      if (result === undefined && !source.data) {
+        return source.error ? h(React.Fragment, null, h(Notice, { error: true }, explain(source.error)),
+          h(Button, { onClick: source.retry }, t('refresh'))) : h('small', { role: 'status' }, t('loading'))
+      }
+      return h(React.Fragment, null,
+        share && !expired ? h(React.Fragment, null,
+          h('div', { className: 'dn-qr-row', style: { flexWrap: 'wrap' } },
+            h('div', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, h('strong', null, share.model),
+              h('div', null, t('cailemeChatQuota') + ' ' + share.remaining.toLocaleString(), share.source === 'magpie' ? ' tokens' : ''),
+              h('small', null, t('cailemeChatExpiry') + ' ' + new Date(share.expiresAt).toLocaleString()),
+            ),
+            h('img', { className: 'dn-qr big', src: share.qr, alt: t(share.remote ? 'modelInviteCreate' : 'cailemeChatCreate') }),
+          ),
+          h(LinkRow, { url: share.url, title: t('cailemeChatLink'), t, copy }),
+          h(Button, { variant: 'danger', disabled: action.busy, onClick: () => void action.run(async () => {
+            const response = await post('/model-chat/stop', { roomId: room.id })
+            setRevokeFailed(response.revokeFailed)
+            setResult(null)
+          }, explain) }, t('cailemeChatStop')),
+        ) : h('form', { className: 'dn-form', onSubmit: (event) => {
+          event.preventDefault()
+          if (!model.trim()) return
+          const settings = provider === 'magpie' ? { tokens: Number(tokens), minutes: Number(minutes) } : {}
+          void action.run(async () => {
+            const response = await post('/model-chat/open', { roomId: room.id, source: provider, remote, model: model.trim(), ...settings })
+            setRevokeFailed(false)
+            setResult(response.share)
+          }, explain)
+        } },
+          expired ? h(Notice, null, t('cailemeChatLinkEnded')) : null,
+          revokeFailed ? h(Notice, { error: true }, t('magpieChatStopped')) : null,
+          h('label', null, t('modelChatSource'), h('select', {
+            className: 'dn-select', value: provider, disabled: action.busy,
+            onChange: (event) => { setProvider(event.target.value); setModel(''); action.clearError() },
+          }, h('option', { value: 'caileme' }, '采了么'), h('option', { value: 'magpie' }, 'Magpie'))),
+          h('label', { className: 'dn-check' }, h('input', {
+            type: 'checkbox', checked: remote, disabled: action.busy, onChange: (event) => setRemote(event.target.checked),
+          }), t('modelInviteRemote')),
+          provider === 'magpie' ? h(React.Fragment, null,
+            h('small', null, t('magpieChatHint')),
+            h(MagpieChatModels, { roomId: room.id, t, model, setModel, disabled: action.busy }),
+            h('label', null, t('magpieChatTokens'), h('input', {
+              className: 'dn-input', type: 'number', min: 1, max: 1000000000, required: true, value: tokens, disabled: action.busy,
+              onChange: (event) => setTokens(event.target.value),
+            })),
+            h('label', null, t('magpieChatMinutes'), h('input', {
+              className: 'dn-input', type: 'number', min: 1, max: Math.max(1, maxMinutes), required: true, value: minutes, disabled: action.busy,
+              onChange: (event) => setMinutes(event.target.value),
+            })),
+          ) : h(React.Fragment, null,
+            login?.status === 'ready' ? h(React.Fragment, null,
+              h('small', { role: 'status' }, t('cailemeLoginReady')),
+              h('label', null, t('cailemeChatModel'), h('select', {
+                className: 'dn-select', required: true, value: model, disabled: action.busy,
+                onChange: (event) => setModel(event.target.value),
+              }, h('option', { value: '' }, t('magpieChatModel')), ...login.models.map((id) => h('option', { key: id, value: id }, id)))),
+            ) : login?.status === 'waiting' ? h(React.Fragment, null,
+              h('small', { role: 'status' }, t('cailemeLoginWaiting')),
+              secondsLeft === null ? null : h('small', null, `${t('cailemeLoginCountdown')} ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`),
+              login.url ? h('a', { href: login.url, target: '_blank', rel: 'noopener noreferrer' }, t('cailemeLoginOpen')) : null,
+              h(Button, { disabled: action.busy, onClick: () => authorize(true) }, t('cailemeLoginRetry')),
+            ) : h(React.Fragment, null,
+              ['expired', 'failed', 'cancelled', 'exchange-failed'].includes(login?.status) ? h(Notice, { error: true }, t({
+                expired: 'cailemeLoginExpired', cancelled: 'cailemeLoginCancelled', 'exchange-failed': 'cailemeLoginExchangeFailed', failed: 'cailemeLoginFailed',
+              }[login.status])) : null,
+              h('label', null, t('cailemeLoginBudget'), h('input', {
+                className: 'dn-input', type: 'number', min: 1, max: 100000, value: budget, disabled: action.busy,
+                onChange: (event) => setBudget(event.target.value),
+              })),
+              h(Button, { disabled: action.busy || !Number.isInteger(Number(budget)) || Number(budget) < 1 || Number(budget) > 100000,
+                onClick: () => authorize(),
+              }, t(login?.status && login.status !== 'idle' ? 'cailemeLoginRetry' : 'cailemeLoginStart')),
+            ),
+          ),
+          provider === 'magpie' && !maxMinutes ? h(Notice, null, t('magpieChatShort')) : null,
+          h('button', { type: 'submit', className: 'dn-btn primary', disabled: action.busy || !model.trim() || provider === 'magpie' && !maxMinutes }, t(remote ? 'modelInviteCreate' : 'cailemeChatCreate')),
+        ),
+        (share?.source ?? provider) === 'caileme' ? h('a', { href: 'https://ai.caileme.top/keys', target: '_blank', rel: 'noopener noreferrer' }, t('cailemeLoginManage')) : null,
+        action.error ? h(Notice, { error: true }, action.error) : null,
+      )
+    }
+
     function RoomSettings({ room, t, onCloseRoom, onError }) {
       const [confirm, setConfirm] = useState(false)
       const action = useAction()
@@ -1989,7 +2266,41 @@ window.__ModuleLoader__.load({
       return value
     }
 
-    function LibraryTimelineResults({ path, revision, filtered, t, labels, locale, openEvent }) {
+    const LIBRARY_VIEW_KEY = 'dsh-nearby.library-view'
+
+    function libraryView() {
+      try {
+        return globalThis.localStorage?.getItem(LIBRARY_VIEW_KEY) === 'list' ? 'list' : 'grid'
+      } catch {
+        return 'grid'
+      }
+    }
+
+    function filePreviewUrl(item, version) {
+      const file = (version?.files || item?.files || [])[0]
+      if (!file?.id) return ''
+      if (!/\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$/i.test(file.name || '')) return ''
+      return API + libraryPath('/file', { id: item.id, versionId: version.id, fileId: file.id })
+    }
+
+    function LibraryCard({ event, item, version, t, labels, locale, openEvent }) {
+      const thumb = item && version ? filePreviewUrl(item, version) : ''
+      const material = item && materialKind(item, version)
+      const meta = [t(event.type, event.type), material && t(material, labels(material, material)), roomLabel(event.room)].filter(Boolean).join(' · ')
+      return h('button', {
+        className: 'dn-library-card', type: 'button', 'aria-haspopup': 'dialog',
+        'data-library-event': event.type, onClick: () => openEvent(event),
+      },
+        h('span', { className: 'dn-library-card-thumb' }, thumb
+          ? h('img', { src: thumb, alt: '', loading: 'lazy' })
+          : h(Mark, { name: event.shareId ? 'send' : kindGlyph(item?.kind) })),
+        h('strong', null, event.title || item?.title || t('title')),
+        h('small', null, meta),
+        h('small', { className: 'dn-library-card-time' }, new Date(event.at).toLocaleString(locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })),
+      )
+    }
+
+    function LibraryTimelineResults({ view, path, revision, filtered, t, labels, locale, openEvent }) {
       const feed = useLibraryFeed(path, revision)
       const days = new Map()
       for (const event of feed.events) {
@@ -1997,12 +2308,15 @@ window.__ModuleLoader__.load({
         if (!days.has(day)) days.set(day, [])
         days.get(day).push(event)
       }
-      return h(React.Fragment, null,
-        h(LibraryFeedback, { request: feed.request, t, labels }),
-        days.size ? h('div', { className: 'dn-library-days', 'aria-label': t('timeline') },
-          [...days].map(([day, events]) => h('section', { className: 'dn-library-day', key: day },
-            h('h2', { className: 'dn-day' }, day),
-            h('ol', { className: 'dn-library-events' }, events.map((event) => {
+      const sections = [...days].map(([day, events]) => h('section', { className: 'dn-library-day', key: day },
+        h('h2', { className: 'dn-day' }, day),
+        view === 'grid'
+          ? h('div', { className: 'dn-library-grid' }, events.map((event) => {
+              const item = feed.items.get(event.itemId)
+              const version = item?.versions?.find((candidate) => candidate.id === event.versionId)
+              return h(LibraryCard, { key: event.id, event, item, version, t, labels, locale, openEvent })
+            }))
+          : h('ol', { className: 'dn-library-events' }, events.map((event) => {
               const item = feed.items.get(event.itemId)
               const version = item?.versions?.find((candidate) => candidate.id === event.versionId)
               const label = t(event.type, event.type)
@@ -2019,8 +2333,10 @@ window.__ModuleLoader__.load({
                 h(Stamp, { at: event.at, locale }),
               ))
             })),
-          )),
-        ) : feed.request.data && !feed.request.error
+      ))
+      return h(React.Fragment, null,
+        h(LibraryFeedback, { request: feed.request, t, labels }),
+        days.size ? h('div', { className: 'dn-library-days', 'aria-label': t('timeline') }, sections) : feed.request.data && !feed.request.error
           ? h(Empty, { glyph: 'library', title: t(filtered ? 'noMatches' : 'empty'), description: filtered ? null : t('emptyHint') }) : null,
         h(LibraryMore, { feed, t, labels }),
       )
@@ -2203,6 +2519,11 @@ window.__ModuleLoader__.load({
     const EMPTY_LIBRARY_FILTERS = { q: '', workspace: '', collection: '', sessionId: '', from: '', to: '' }
 
     function LibraryTimeline({ filters, changeFilters, revision, t, labels, locale, updated, openEvent, add, openMobileAccess }) {
+      const [view, setView] = useState(libraryView)
+      function switchView(next) {
+        setView(next)
+        try { globalThis.localStorage?.setItem(LIBRARY_VIEW_KEY, next) } catch { /* 内存态即可 */ }
+      }
       const metadata = usePoll(libraryPath('/state', { limit: 1 }), 10000)
       const auto = useAction()
       const toggledWorkspace = useRef(null)
@@ -2239,8 +2560,14 @@ window.__ModuleLoader__.load({
         )),
         h('div', { className: 'dn-library-scroll', 'aria-label': t('timeline') }, h('div', { className: 'dn-inner dn-library-inner' },
           h('div', { className: 'dn-library-controls' },
-            h('input', { className: 'dn-input', type: 'search', value: filters.q, maxLength: 256,
-              placeholder: t('search'), 'aria-label': t('search'), onChange: (event) => select('q')(event.target.value) }),
+            h('div', { className: 'dn-library-search' },
+              h('div', { className: 'dn-library-views', role: 'group', 'aria-label': t('viewMode') },
+                h(Button, { variant: view === 'list' ? 'small primary' : 'small', 'aria-pressed': view === 'list', onClick: () => switchView('list') }, t('viewList')),
+                h(Button, { variant: view === 'grid' ? 'small primary' : 'small', 'aria-pressed': view === 'grid', onClick: () => switchView('grid') }, t('viewGrid')),
+              ),
+              h('input', { className: 'dn-input', type: 'search', value: filters.q, maxLength: 256,
+                placeholder: t('search'), 'aria-label': t('search'), onChange: (event) => select('q')(event.target.value) }),
+            ),
             h('div', { className: 'dn-library-filters' },
               h(LibrarySelect, { label: t('workspace'), value: workspace, onChange: select('workspace') },
                 h('option', { value: '' }, t('workspaces')),
@@ -2274,7 +2601,7 @@ window.__ModuleLoader__.load({
             auto.error && workspace === toggledWorkspace.current ? h(Notice, { error: true }, auto.error) : null,
             sessionId ? h(LibraryCollect, { key: sessionId, sessionId, t, labels, updated, available: metadata.data?.collectionAvailable }) : null,
           ),
-          h(LibraryTimelineResults, { key: path, path, revision, filtered: active, t, labels, locale, openEvent }),
+          h(LibraryTimelineResults, { key: path, view, path, revision, filtered: active, t, labels, locale, openEvent }),
         )),
       )
     }
@@ -2432,6 +2759,54 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    function TextPreview({ href, t }) {
+      const [text, setText] = useState(null)
+      const [failed, setFailed] = useState(false)
+      useEffect(() => {
+        let alive = true
+        const controller = new AbortController()
+        fetch(href, { signal: controller.signal, cache: 'no-store' }).then((response) => {
+          if (!response.ok) throw new Error('HTTP ' + response.status)
+          return response.text()
+        }).then((content) => {
+          if (alive) setText(content.slice(0, 8000))
+        }).catch(() => {
+          if (alive) setFailed(true)
+        })
+        return () => { alive = false; controller.abort() }
+      }, [href])
+      if (failed) return null
+      if (text === null) return h('small', { role: 'status' }, t('loading'))
+      return h('pre', { className: 'dn-library-filetext', tabIndex: 0 }, text)
+    }
+
+    const TEXT_FILE = /\.(?:md|markdown|mdown|mdx|mkd|txt|text|json|jsonc|json5|ya?ml|toml|ini|cfg|conf|env|csv|tsv|log|xml|x?html|css|scss|sass|less|js|mjs|cjs|jsx|ts|tsx|vue|svelte|py|pyi|rb|php|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|sh|bash|zsh|fish|ps1|bat|cmd|sql|graphql|gql|diff|patch)$/i
+    const IMAGE_FILE = /\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$/i
+    const VIDEO_FILE = /\.(?:avi|m4v|mkv|mov|mp4|mpe?g|ogv|webm|wmv)$/i
+    const AUDIO_FILE = /\.(?:aac|flac|m4a|mp3|oga|ogg|opus|wav)$/i
+    const PDF_FILE = /\.pdf$/i
+
+    function LibraryFileDetail({ id, version, t, labels }) {
+      const files = version.files || []
+      return h('div', { className: 'dn-library-file-detail' }, files.map((file) => {
+        const href = API + libraryPath('/file', { id, versionId: version.id, fileId: file.id })
+        const inline = href + '&inline=1'
+        const name = file.name || ''
+        return h('div', { key: file.id, className: 'dn-library-file' },
+          h('div', { className: 'dn-library-file-row' },
+            h('a', { className: 'dn-btn small', href, download: name }, h(Icon, { name: 'download', size: 15 }), name),
+            h('small', null, fmtSize(file.size)),
+            h('a', { className: 'dn-library-link', href: inline, target: '_blank', rel: 'noopener noreferrer' }, labels('view')),
+          ),
+          IMAGE_FILE.test(name) ? h('img', { className: 'dn-library-preview', src: inline, alt: name, loading: 'lazy' })
+            : VIDEO_FILE.test(name) ? h('video', { className: 'dn-library-preview', src: inline, controls: true, preload: 'metadata' })
+              : AUDIO_FILE.test(name) ? h('audio', { className: 'dn-library-audio', src: inline, controls: true, preload: 'metadata' })
+                : PDF_FILE.test(name) ? h('iframe', { className: 'dn-library-pdf', src: inline, title: name })
+                  : TEXT_FILE.test(name) ? h(TextPreview, { href, t }) : null,
+        )
+      }))
+    }
+
     function LibrarySnapshot({ snapshot, t, labels, locale, getHref, attachmentHint = false }) {
       const entries = snapshot.entries || []
       const messages = snapshot.messages || []
@@ -2500,9 +2875,7 @@ window.__ModuleLoader__.load({
           h('h3', { className: 'dn-library-heading' }, version.title),
           url ? h('a', { className: 'dn-library-link', href: url, target: '_blank', rel: 'noopener noreferrer' }, url) : null,
           version.text ? h('pre', { className: 'dn-inbox-content', tabIndex: 0 }, version.text) : null,
-          h(LibraryFiles, { files: version.files, t, labels, preview: true,
-            getHref: (fileId) => API + libraryPath('/file', { id, versionId: version.id, fileId }),
-          }),
+          version.files?.length ? h(LibraryFileDetail, { id, version, t, labels }) : null,
           tags.length ? h('div', { className: 'dn-acts', 'aria-label': t('tags') }, tags.map((tag) => h('span', { className: 'dn-badge', key: tag }, tag))) : null,
           collections.length ? h('div', { className: 'dn-acts' }, h('small', null, t('collection')),
             collections.map((collection) => h('span', { className: 'dn-badge', key: collection }, collection))) : null,
@@ -3086,6 +3459,7 @@ window.__ModuleLoader__.load({
             h(Button, { variant: 'small naked', glyph: 'refresh', label: t('refresh'), onClick: () => { void inboxFeed.refresh(); void requests.refresh() } }),
           ) : room ? h('div', { className: 'dn-acts' },
             h(Button, { variant: 'primary', glyph: 'invite', 'data-action': 'invite', 'aria-haspopup': 'dialog', onClick: () => openSheet('invite', target) }, t('invite')),
+            h(Button, { variant: 'small', 'data-action': 'caileme-chat', 'aria-haspopup': 'dialog', onClick: () => openSheet('caileme-chat', target) }, t('cailemeChat')),
             h(Button, { glyph: 'more', label: t('settings'), 'data-action': 'room-settings', 'aria-haspopup': 'dialog', onClick: () => openSheet('settings', target) }),
           ) : null,
         ))
@@ -3110,7 +3484,7 @@ window.__ModuleLoader__.load({
         if (!sheet) return null
         const selected = sheet.target
         const active = !selected?.roomId || room?.id === selected.roomId
-        const cannotUseRoom = !active && ['invite', 'settings', 'attach', 'library-capture'].includes(sheet.type)
+        const cannotUseRoom = !active && ['invite', 'settings', 'caileme-chat', 'attach', 'library-capture'].includes(sheet.type)
         const failed = (error, fallback) => {
           if (selected?.roomId || sheet.type === 'open') void state.refresh()
           return operationError(error, t, inbox, t(fallback))
@@ -3142,6 +3516,10 @@ window.__ModuleLoader__.load({
                 await state.refresh()
               },
             }) : null
+            break
+          case 'caileme-chat':
+            title = t('cailemeChat')
+            body = active && room ? h(ModelChat, { room, t, copy }) : null
             break
           case 'settings':
             title = t('settings')
@@ -3259,6 +3637,7 @@ window.__ModuleLoader__.load({
             h('button', { className: 'dn-rail-action', type: 'button', 'aria-haspopup': 'dialog', 'data-action': 'join', onClick: () => openSheet('join') },
               h(Icon, { name: 'join' }), t('join'),
             ),
+            h(AppSettingsButton, { t }),
           ),
           isLibrary ? h('main', { className: 'dn-main', 'data-destination-view': destination }, h(LibraryTimeline, {
             filters: libraryFilters, changeFilters: setLibraryFilters, revision, t: library, labels, locale,
@@ -3353,6 +3732,89 @@ window.__ModuleLoader__.load({
         font: inherit; font-size: 13px; overflow-wrap: anywhere;
       }
       .dn-native-collect-error { color: var(--dsw-alias-state-error-primary); }
+      .dn-plugin-bubble {
+        position: fixed; z-index: 40; width: 36px; height: 36px; border-radius: 50%;
+        border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1);
+        color: var(--dsw-alias-brand-primary); display: grid; place-items: center; cursor: grab;
+        box-shadow: 0 1px 2px rgb(31 43 36 / .06), 0 6px 18px -10px rgb(31 43 36 / .35);
+        transition: transform .16s cubic-bezier(.2, .9, .3, 1), box-shadow .16s ease;
+      }
+      .dn-plugin-bubble:hover { transform: scale(1.06); }
+      .dn-plugin-bubble:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+      .dn-plugin-bubble.dragging { user-select: none; }
+      .dn-plugin-panel {
+        position: fixed; z-index: 41; width: min(364px, calc(100vw - 76px));
+        max-height: min(70vh, 560px); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+        gap: 10px; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 18px;
+        background: linear-gradient(180deg, var(--dsw-alias-bg-layer-1), var(--dsw-alias-bg-overlay));
+        color: var(--dsw-alias-label-primary);
+        box-shadow: 0 2px 6px rgb(31 43 36 / .04), 0 30px 70px -30px rgb(31 43 36 / .4);
+        font: inherit; font-size: 13px; transform-origin: 0 26%;
+        animation: dnBubbleIn .22s cubic-bezier(.16, 1, .3, 1) both;
+      }
+      @keyframes dnBubbleIn { from { opacity: 0; transform: translateY(12px) scale(.955); } to { opacity: 1; transform: none; } }
+      .dn-plugin-panel-head { display: flex; align-items: center; gap: 8px; padding: 1px 2px; }
+      .dn-plugin-panel-head strong { font-size: 13px; }
+      .dn-plugin-hint { margin-inline-start: auto; color: var(--dsw-alias-label-secondary); font-size: 10.5px; }
+      .dn-plugin-search {
+        width: 100%; height: 36px; padding: 0 13px; border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
+        font: inherit; outline: none; transition: border-color .16s, box-shadow .16s;
+      }
+      .dn-plugin-search:focus {
+        border-color: var(--dsw-alias-border-selected);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
+      }
+      .dn-plugin-section { font-size: 10.5px; color: var(--dsw-alias-label-secondary); letter-spacing: .05em; padding: 2px 10px; }
+      .dn-plugin-panel-list { overflow: auto; overscroll-behavior: contain; display: grid; gap: 2px; scrollbar-width: thin; }
+      .dn-plugin-item {
+        display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 11px; align-items: center;
+        padding: 7px 10px; border-radius: 13px;
+        transition: background .16s ease, transform .16s ease, box-shadow .16s ease;
+      }
+      .dn-plugin-item-row { cursor: pointer; }
+      .dn-plugin-item-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+      .dn-plugin-item-row:hover {
+        background: var(--dsw-alias-interactive-bg-hover); transform: translateY(-1px);
+        box-shadow: 0 8px 18px -12px rgb(31 43 36 / .3);
+      }
+      .dn-plugin-item-row:hover .dn-plugin-icon { transform: scale(1.05) rotate(-2deg); }
+      .dn-plugin-icon {
+        width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center;
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-1));
+        color: var(--dsw-alias-brand-primary); transition: transform .16s ease;
+      }
+      .dn-plugin-icon .dn-icon { width: 16px; height: 16px; }
+      .dn-plugin-item-copy { display: grid; gap: 0; min-width: 0; }
+      .dn-plugin-item-copy strong { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; line-height: 1.35; }
+      .dn-plugin-item-copy small { font-size: 11px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; line-height: 1.3; }
+      .dn-plugin-recent {
+        font-size: 10px; color: var(--dsw-alias-brand-primary);
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
+        padding: 1px 6px; border-radius: 5px; letter-spacing: .02em;
+      }
+      .dn-plugin-share {
+        width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px;
+        background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer;
+        opacity: 0; transform: translateX(4px);
+        transition: opacity .14s ease, transform .14s ease, background .14s ease;
+      }
+      .dn-plugin-item:hover .dn-plugin-share { opacity: 1; transform: none; }
+      .dn-plugin-share:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-brand-primary); }
+      .dn-plugin-share:disabled { cursor: default; opacity: .4; }
+      .dn-plugin-item-actions { display: flex; gap: 4px; flex: none; }
+      .dn-plugin-group { border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 6px; margin-top: 2px; }
+      .dn-plugin-group summary {
+        display: flex; align-items: center; gap: 6px; cursor: pointer;
+        color: var(--dsw-alias-label-secondary); font-size: 11px; padding: 5px 10px; border-radius: 9px;
+      }
+      .dn-plugin-group summary:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .dn-plugin-group summary::-webkit-details-marker { display: none; }
+      .dn-plugin-row { animation: dnRowIn .26s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--i) * 26ms); }
+      @keyframes dnRowIn { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        .dn-plugin-panel, .dn-plugin-row { animation: none !important; opacity: 1 !important; transform: none !important; }
+      }
       @media (max-width: 760px) { .dn-native-action-label { display: none; } }
     `
 
@@ -3367,6 +3829,410 @@ window.__ModuleLoader__.load({
           onClick: () => go({ sessionId }),
         }, h(Icon, { name: 'library', size: 16 }), h('span', { className: 'dn-native-action-label' }, label)),
         sourceNotice === sessionId ? h('span', { className: 'dn-native-status', role: 'status', title: t('sourceUnlocated') }, t('sourceUnlocated')) : null,
+      )
+    }
+
+    function SharedModelEntry({ sessionId, panelLocale }) {
+      const { t } = useLabels(panelLocale, PANEL_LABELS)
+      const action = useAction()
+      const [paste, setPaste] = useState(false)
+      const [link, setLink] = useState('')
+      const current = usePoll('/model-chat/selection?' + new URLSearchParams({ sessionId }), 1000)
+      const selected = current.data?.selection
+      const setSelected = (selection) => current.setData({ ok: true, selection })
+      useEffect(() => {
+        if (!selected) return
+        const timer = setTimeout(() => setSelected(null), Math.max(0, selected.expiresAt - Date.now()))
+        return () => clearTimeout(timer)
+      }, [selected])
+
+      function explain(error) {
+        return t({
+          'model-invite-invalid': 'modelInviteInvalid', 'model-invite-ended': 'modelInviteEnded',
+          'model-invite-claimed': 'modelInviteClaimed', 'model-session-unsupported': 'modelInviteUnsupported',
+        }[error?.code] || 'modelInviteUnavailable')
+      }
+
+      function claim(readLink) {
+        return action.run(async () => {
+          let url
+          try { url = (await readLink()).trim() } catch { setPaste(true); return }
+          if (!url.startsWith('https://')) { setPaste(true); return }
+          try {
+            const result = await post('/model-chat/claim', { sessionId, url })
+            setSelected(result)
+            setLink('')
+            setPaste(false)
+          } catch (error) {
+            if (error.code === 'model-invite-invalid') setPaste(true)
+            throw error
+          }
+        }, explain)
+      }
+
+      return h(React.Fragment, null,
+        h('button', {
+          type: 'button', className: 'dn-native-action', title: t('modelInviteUseHint'), disabled: action.busy,
+          onClick: () => void claim(() => navigator.clipboard.readText()),
+        }, t('modelInviteUse')),
+        paste ? h('form', { className: 'dn-native-collect-popover dn-form', onSubmit: (event) => { event.preventDefault(); void claim(() => link) } },
+          h('small', null, t('modelInviteUseHint')),
+          h('input', {
+            className: 'dn-input', type: 'url', required: true, value: link, placeholder: t('modelInvitePaste'), 'aria-label': t('modelInvitePaste'),
+            title: t('modelInviteUseHint'), onChange: (event) => setLink(event.target.value), autoComplete: 'off',
+          }),
+          h('button', { type: 'submit', className: 'dn-native-action', disabled: action.busy }, t('modelInviteUse')),
+        ) : null,
+        selected ? h(React.Fragment, null,
+          h('span', { className: 'dn-native-status', role: 'status' }, t('modelInviteSelected') + ' ' + selected.model),
+          h('button', { type: 'button', className: 'dn-native-action', disabled: action.busy, onClick: () => void action.run(async () => {
+            await post('/model-chat/restore', { sessionId })
+            setSelected(null)
+          }, explain) }, t('modelInviteRestore')),
+        ) : null,
+        action.error ? h('span', { className: 'dn-native-status', role: 'alert' }, action.error) : null,
+      )
+    }
+
+    const PLUGIN_BUBBLE_KEY = 'dsh-nearby.plugin-bubble'
+    const PLUGIN_BUBBLE_POS_KEY = 'dsh-nearby.bubble-pos'
+    const PLUGIN_BUBBLE_DRAG_KEY = 'dsh-nearby.bubble-drag'
+
+    function pluginBubbleHidden() {
+      try { return globalThis.localStorage?.getItem(PLUGIN_BUBBLE_KEY) === 'off' } catch { return false }
+    }
+
+    function setPluginBubbleVisible(visible) {
+      try { globalThis.localStorage?.setItem(PLUGIN_BUBBLE_KEY, visible ? 'on' : 'off') } catch { /* 内存态即可 */ }
+      window.dispatchEvent(new CustomEvent('dsh-nearby-bubble'))
+    }
+
+    const PLUGIN_USAGE_KEY = 'dsh-nearby.plugin-usage'
+    const PLUGIN_USAGE_FRESH = 24 * 60 * 60 * 1000
+
+    function pluginUsage() {
+      try {
+        return JSON.parse(globalThis.localStorage?.getItem(PLUGIN_USAGE_KEY) || '{}') || {}
+      } catch {
+        return {}
+      }
+    }
+
+    function recordPluginUse(name) {
+      try {
+        const usage = pluginUsage()
+        usage[name] = { count: (usage[name]?.count || 0) + 1, last: Date.now() }
+        globalThis.localStorage?.setItem(PLUGIN_USAGE_KEY, JSON.stringify(usage))
+      } catch {
+        /* 内存态即可 */
+      }
+    }
+
+    function pluginGlyph(entry) {
+      const text = ((entry?.title || '') + ' ' + (entry?.name || '')).toLowerCase()
+      const rules = [
+        [/洞察台|insight.?deck/, 'grid'],
+        [/上下文|context/, 'card'],
+        [/market|市场/, 'plugin'],
+        [/im|助理|assistant/, 'message'],
+        [/task|任务/, 'clock'],
+        [/review|评审/, 'code'],
+        [/search|搜索/, 'search'],
+        [/ops|运维/, 'chart'],
+        [/nearby|邻座/, 'invite'],
+        [/compass|罗盘/, 'compass'],
+        [/soul|百师|书/, 'library'],
+        [/odoo|数据/, 'db'],
+      ]
+      return rules.find(([pattern]) => pattern.test(text))?.[1] || 'plugin'
+    }
+
+    function pluginBubbleDraggable() {
+      try { return globalThis.localStorage?.getItem(PLUGIN_BUBBLE_DRAG_KEY) !== 'off' } catch { return true }
+    }
+
+    function setPluginBubbleDraggable(enabled) {
+      try { globalThis.localStorage?.setItem(PLUGIN_BUBBLE_DRAG_KEY, enabled ? 'on' : 'off') } catch { /* 内存态即可 */ }
+      window.dispatchEvent(new CustomEvent('dsh-nearby-bubble'))
+    }
+
+    function findSidebarPlugin(label) {
+      const wanted = String(label || '').replace(/\s+/g, ' ').trim()
+      if (!wanted) return null
+      const scopes = [document.querySelector('aside'), document.querySelector('nav')].filter(Boolean)
+      const roots = scopes.length ? scopes : [document]
+      const matches = []
+      for (const root of roots) {
+        for (const node of root.querySelectorAll('*')) {
+          const text = (node.textContent || '').replace(/\s+/g, ' ').trim()
+          if (text !== wanted && !text.startsWith(wanted + ' ') && !text.endsWith(' ' + wanted)) continue
+          let el = node
+          while (el && el !== root) {
+            const role = el.getAttribute?.('role')
+            if (el.tagName === 'BUTTON' || el.tagName === 'A' || role === 'button' || role === 'menuitem') {
+              const rect = el.getBoundingClientRect()
+              if (rect.width > 0 && rect.height > 0) matches.push(el)
+              break
+            }
+            el = el.parentElement
+          }
+        }
+      }
+      if (!matches.length) return null
+      return matches[0]
+    }
+
+    async function openSidebarPlugin(label) {
+      const direct = findSidebarPlugin(label)
+      if (direct) {
+        direct.click()
+        return true
+      }
+      const more = findSidebarPlugin('插件') || findSidebarPlugin('更多')
+      if (more) {
+        more.click()
+        await new Promise((resolve) => setTimeout(resolve, 160))
+        const opened = findSidebarPlugin(label)
+        if (opened) {
+          opened.click()
+          return true
+        }
+      }
+      return false
+    }
+
+    function PluginBubblePanel({ t, go, openPanel, onClose, anchorLeft, anchorTop }) {
+      const source = useOnce('/plugins?' + new URLSearchParams({ language: 'zh' }), 'open')
+      const action = useAction()
+      const [filter, setFilter] = useState('')
+      const [note, setNote] = useState('')
+      const [showBackground, setShowBackground] = useState(false)
+      const rows = source.data?.installed || source.data?.entries || []
+      const entries = rows.filter((entry) => {
+        const needle = filter.trim().toLowerCase()
+        if (!needle) return true
+        return (entry.title || '').toLowerCase().includes(needle) || entry.name.toLowerCase().includes(needle)
+      })
+      const usage = pluginUsage()
+      const byUsage = (left, right) => {
+        const a = usage[left.name] || {}
+        const b = usage[right.name] || {}
+        return (b.count || 0) - (a.count || 0) || (b.last || 0) - (a.last || 0) || (left.title || left.name).localeCompare(right.title || right.name)
+      }
+      const usable = entries.filter((entry) => entry.ui === true).sort(byUsage)
+      const background = entries.filter((entry) => entry.ui !== true).sort(byUsage)
+      async function openPlugin(entry) {
+        recordPluginUse(entry.name)
+        const label = entry.title || entry.name
+        if (await openSidebarPlugin(label)) {
+          onClose()
+          return
+        }
+        const stripped = entry.name.replace(/^@[^/]+\//, '').replace(/^dsh-/, '')
+        for (const id of [entry.name, stripped, label]) {
+          openPanel?.(id)
+        }
+        onClose()
+      }
+
+      async function share(entry) {
+        await action.run(async () => {
+          const result = await post('/export-plugins', { names: [entry.name] })
+          if (typeof result.code !== 'string' || !result.code) throw new Error('bad-response')
+          try {
+            await navigator.clipboard.writeText(result.code)
+            setNote(t('pluginBubbleCopied').replace('{name}', entry.title || entry.name))
+          } catch {
+            setNote(t('pluginBubbleCopyFailed'))
+          }
+        })
+        source.retry?.()
+      }
+      async function toggle(entry, enabled) {
+        await action.run(async () => {
+          await post('/plugins/enabled', { name: entry.name, enabled })
+          source.retry?.()
+        }, () => t('pluginBubbleToggleFailed'))
+      }
+      function itemCopy(entry) {
+        return h('div', { className: 'dn-plugin-item-copy' },
+          h('strong', null, entry.title || entry.name),
+          h('small', null, [entry.name + (entry.version ? ' · ' + entry.version : ''), entry.enabled === false ? t('pluginBubbleOff') : ''].filter(Boolean).join(' ')),
+        )
+      }
+      return h('div', { className: 'dn-plugin-panel', role: 'dialog', 'aria-label': t('pluginBubbleTitle'),
+        style: { left: anchorLeft + 'px', top: anchorTop + 'px' },
+      },
+        h('div', { className: 'dn-plugin-panel-head' },
+          h('strong', null, t('pluginBubbleTitle')),
+          h('span', { className: 'dn-plugin-hint' }, t('pluginBubbleSorted')),
+          h('button', { type: 'button', className: 'dn-btn naked icon', 'aria-label': t('dismiss'), onClick: onClose }, h(Icon, { name: 'close' })),
+        ),
+        note ? h(Notice, null, note) : null,
+        action.error ? h(Notice, { error: true }, action.error) : null,
+        h('input', { className: 'dn-plugin-search', type: 'search', value: filter, placeholder: t('search'),
+          onChange: (event) => setFilter(event.target.value) }),
+        h('div', { className: 'dn-plugin-panel-list' },
+          source.error ? h(Notice, { error: true }, t('listError')) : null,
+          source.data && !entries.length ? h('small', null, t(source.data.available === false ? 'noPluginManager' : 'noPortablePlugins')) : null,
+          usable.length ? h('div', { className: 'dn-plugin-section' }, t('pluginBubbleUsable')) : null,
+          usable.map((entry, index) => h('div', {
+            key: entry.name, className: 'dn-plugin-item dn-plugin-item-row', role: 'button', tabIndex: 0,
+            style: { '--i': String(index) },
+            'aria-label': t('pluginBubbleOpen') + ' ' + (entry.title || entry.name),
+            onClick: () => void openPlugin(entry),
+            onKeyDown: (event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return
+              event.preventDefault()
+              void openPlugin(entry)
+            },
+          },
+            h('span', { className: 'dn-plugin-icon' }, h(Icon, { name: pluginGlyph(entry), size: 16 })),
+            itemCopy(entry),
+            (usage[entry.name]?.last || 0) > Date.now() - PLUGIN_USAGE_FRESH ? h('span', { className: 'dn-plugin-recent' }, t('pluginBubbleRecent')) : null,
+            h('span', { className: 'dn-plugin-item-actions' },
+              entry.portable ? h('button', {
+                type: 'button', className: 'dn-plugin-share', disabled: action.busy,
+                'aria-label': t('pluginBubbleShare'), title: t('pluginBubbleShare'),
+                onClick: (event) => { event.stopPropagation(); void share(entry) },
+              }, h(Icon, { name: 'send', size: 15 })) : null,
+            ),
+          )),
+          background.length ? h('details', { className: 'dn-plugin-group' },
+            h('summary', null, `${t('pluginBubbleBackground')}（${background.length}）`),
+            background.map((entry) => h('div', { key: entry.name, className: 'dn-plugin-item' },
+              itemCopy(entry),
+              h('label', { className: 'dn-check' }, h('input', {
+                type: 'checkbox', role: 'switch', checked: entry.enabled !== false,
+                disabled: action.busy,
+                onChange: (event) => void toggle(entry, event.target.checked),
+              })),
+            )),
+          ) : null,
+        ),
+        h('div', { className: 'dn-form-actions' },
+          h(Button, { variant: 'small', onClick: () => { onClose(); go?.() } }, t('pluginBubbleOpenPanel')),
+          h('label', { className: 'dn-check' }, h('input', {
+            type: 'checkbox', role: 'switch', checked: true,
+            onChange: (event) => { if (!event.target.checked) { setPluginBubbleVisible(false); onClose() } },
+          }), t('pluginBubbleShow')),
+        ),
+      )
+    }
+
+    function PluginBubble({ panelLocale, go, openPanel }) {
+      const { t } = useLabels(panelLocale, PANEL_LABELS)
+      const [open, setOpen] = useState(false)
+      const [hidden, setHidden] = useState(pluginBubbleHidden)
+      const [draggable, setDraggable] = useState(pluginBubbleDraggable)
+      const [dragging, setDragging] = useState(false)
+      const moved = useRef(false)
+      const [pos, setPos] = useState(() => {
+        try {
+          const saved = JSON.parse(globalThis.localStorage?.getItem(PLUGIN_BUBBLE_POS_KEY) || 'null')
+          if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return saved
+        } catch {
+          /* 用默认位置 */
+        }
+        return { x: 288, y: Math.max(24, Math.round(window.innerHeight * 0.42)) }
+      })
+      useEffect(() => {
+        const refresh = () => {
+          setHidden(pluginBubbleHidden())
+          setDraggable(pluginBubbleDraggable())
+        }
+        window.addEventListener('dsh-nearby-bubble', refresh)
+        return () => window.removeEventListener('dsh-nearby-bubble', refresh)
+      }, [])
+      if (hidden) return null
+      function startDrag(event) {
+        if (!draggable) return
+        const startX = event.clientX
+        const startY = event.clientY
+        const from = pos
+        moved.current = false
+        setDragging(true)
+        const clamp = (value, base, delta, limit) => Math.max(6, Math.min(limit - 42, base + delta))
+        const move = (e) => {
+          if (Math.abs(e.clientX - startX) > 4 || Math.abs(e.clientY - startY) > 4) moved.current = true
+          setPos({
+            x: clamp(e.clientX, from.x, e.clientX - startX, window.innerWidth),
+            y: clamp(e.clientY, from.y, e.clientY - startY, window.innerHeight),
+          })
+        }
+        const up = (e) => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          setDragging(false)
+          try {
+            globalThis.localStorage?.setItem(PLUGIN_BUBBLE_POS_KEY, JSON.stringify({
+              x: clamp(e.clientX, from.x, e.clientX - startX, window.innerWidth),
+              y: clamp(e.clientY, from.y, e.clientY - startY, window.innerHeight),
+            }))
+          } catch {
+            /* 不保存位置 */
+          }
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      }
+      const panelLeft = pos.x + 44 + 340 > window.innerWidth ? Math.max(8, pos.x - 356) : pos.x + 44
+      const panelTop = Math.max(8, Math.min(pos.y - 24, window.innerHeight - 380))
+      return h(React.Fragment, null,
+        h('style', null, CONVERSATION_LIBRARY_CSS),
+        h('button', { type: 'button', className: 'dn-plugin-bubble' + (dragging ? ' dragging' : ''),
+          style: { left: pos.x + 'px', top: pos.y + 'px', cursor: draggable ? (dragging ? 'grabbing' : 'grab') : 'pointer' },
+          'aria-label': t('pluginBubbleTitle'), title: t('pluginBubbleTitle'), 'aria-expanded': open, 'aria-haspopup': 'dialog',
+          onPointerDown: startDrag,
+          onClick: () => {
+            if (moved.current) { moved.current = false; return }
+            setOpen((current) => !current)
+          },
+        }, h(Icon, { name: 'plugin', size: 16 })),
+        open ? h(PluginBubblePanel, { t, go, openPanel, onClose: () => setOpen(false), anchorLeft: panelLeft, anchorTop: panelTop }) : null,
+      )
+    }
+
+    function AppSettingsButton({ t }) {
+      const id = useId()
+      const [open, setOpen] = useState(false)
+      const [show, setShow] = useState(() => !pluginBubbleHidden())
+      const [draggable, setDraggable] = useState(pluginBubbleDraggable)
+      const dialog = useRef(null)
+      useEffect(() => {
+        const node = dialog.current
+        if (!node) return
+        if (open && !node.open) node.showModal()
+        if (!open && node.open) node.close()
+      }, [open])
+      function change(visible) {
+        setShow(visible)
+        setPluginBubbleVisible(visible)
+      }
+      function changeDrag(enabled) {
+        setDraggable(enabled)
+        setPluginBubbleDraggable(enabled)
+      }
+      return h(React.Fragment, null,
+        h('style', null, CSS),
+        h('button', { className: 'dn-rail-action', type: 'button', 'data-action': 'app-settings', 'aria-haspopup': 'dialog',
+          onClick: () => setOpen(true) }, h(Icon, { name: 'more' }), t('appSettings')),
+        h('dialog', { ref: dialog, className: 'dn-dialog', 'aria-labelledby': id,
+          onCancel: (event) => { event.preventDefault(); setOpen(false) },
+        },
+          h('div', { className: 'dn-dialog-head' }, h('h2', { id }, t('appSettings')),
+            h('button', { type: 'button', className: 'dn-btn naked icon', 'aria-label': t('dismiss'), onClick: () => setOpen(false) },
+              h(Icon, { name: 'close' }))),
+          h('div', { className: 'dn-dialog-body' },
+            h('label', { className: 'dn-check' }, h('input', {
+              type: 'checkbox', role: 'switch', checked: show, onChange: (event) => change(event.target.checked),
+            }), t('pluginBubbleShow')),
+            h('label', { className: 'dn-check' }, h('input', {
+              type: 'checkbox', role: 'switch', checked: draggable, onChange: (event) => changeDrag(event.target.checked),
+            }), t('pluginBubbleDraggable')),
+            h('small', null, t('appSettingsHint')),
+          ),
+        ),
       )
     }
 
@@ -3617,12 +4483,17 @@ window.__ModuleLoader__.load({
             }) : null)
         })
         const headerUtilities = 'conversation.session.header.utilities'
-        ctx.slots.inject(headerUtilities, () =>
-          ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-share', order: 8 },
+        ctx.slots.inject(headerUtilities, function* () {
+          yield ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-use-model', order: 7 },
+            ({ sessionId }) => sessionId ? h(SharedModelEntry, { key: sessionId, sessionId, panelLocale }) : null)
+          yield ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-share', order: 8 },
             ({ sessionId }) => sessionId ? h(ConversationShareEntry, { key: sessionId, sessionId, libraryLocale, panelLocale, inboxLocale,
               updated: libraryBridge.updated,
-            }) : null),
-        )
+            }) : null)
+          yield ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-bubble', order: 9 },
+            ({ sessionId }) => sessionId ? h(PluginBubble, { key: 'dsh-nearby-bubble', panelLocale, go,
+              openPanel: (name) => { const layout = ctx.get?.('layout'); layout?.selectPanel?.(name) } }) : null)
+        })
         const fileActions = 'deliverables.file.actions'
         ctx.slots.inject(fileActions, () => ctx.slots.register({ name: fileActions, id: 'dsh-nearby-save-file', order: 60 },
           ({ actionUrl, sessionId, available, pending }) => {

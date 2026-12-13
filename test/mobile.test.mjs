@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile as execFileCallback } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -225,6 +225,131 @@ test('uses the authenticated DSH request for opening rooms and sharing', async (
   assert.equal((await host.desktop('remote-inbox')).status, 200)
   await expectJson(host.mobile('close', { hostId: idle.hostId, roomId: room.id }))
   assert.equal((await expectJson(host.desktop('state'))).room, null)
+})
+
+test('serves a Caileme chat QR with owner-only setup and enforces quota and room lifetime', async (t) => {
+  const fixtureKey = 'sk-fixture-only-12345678'
+  const bannedModel = 'another-model'
+  const quota = {
+    object: 'token_usage', unlimited_quota: false, total_available: 2500,
+    expires_at: Math.floor(Date.now() / 1000) + 120, model_limits_enabled: true, model_limits: { 'fixture-chat': true },
+  }
+  const calls = []
+  const realFetch = globalThis.fetch
+  let redeem
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const address = new URL(url)
+    if (address.origin !== 'https://ai.caileme.top') return realFetch(url, options)
+    if (address.pathname === '/.well-known/newapi-auth.json') return Response.json({
+      spec_version: '0.1', issuer: address.origin, api_base: address.origin + '/v1',
+      authorization_endpoint: address.origin + '/authorize', token_endpoint: address.origin + '/siwna/token',
+      profiles_supported: ['lite', 'pkce'], code_challenge_methods_supported: ['S256'],
+    })
+    if (address.pathname === '/siwna/token') {
+      redeem = JSON.parse(options.body)
+      return Response.json({ api_key: fixtureKey, api_base: address.origin + '/v1', unlimited_quota: false,
+        remaining_quota: 1, expires_at: quota.expires_at })
+    }
+    assert.equal(options.headers.authorization, `Bearer ${fixtureKey}`)
+    assert.equal(options.redirect, 'error')
+    if (address.pathname === '/v1/models') return Response.json({ data: [{ id: 'fixture-chat' }] })
+    if (new URL(url).pathname === '/api/usage/token/') return Response.json({ data: quota })
+    assert.equal(new URL(url).pathname, '/v1/chat/completions')
+    calls.push(JSON.parse(options.body))
+    return Response.json({ choices: [{ message: { content: 'Hello from the fixture.' } }] })
+  })
+  const host = await startHost(t, await fixtureDirectory(t))
+  host.authenticate('carrier')
+  const mock = t.mock.method(os, 'networkInterfaces', () => ({
+    en0: [{ address: '127.0.0.1', family: 'IPv4', internal: false }],
+  }))
+  syncBuiltinESMExports()
+  let room
+  try {
+    const opened = await expectJson(host.desktop('open', {}))
+    room = opened.room
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  const input = { roomId: room.id, key: fixtureKey, model: 'fixture-chat' }
+  assert.equal((await host.desktop('model-chat/open', input, { cookie: '' })).status, 401)
+  assert.equal((await expectJson(host.desktop('model-chat/open', input, { cookie: 'fixture-share' }), 403)).error, 'owner-required')
+  assert.equal((await expectJson(host.desktop('model-chat/open', { ...input, model: bannedModel }), 400)).error, 'caileme-model-denied')
+  quota.unlimited_quota = true
+  assert.equal((await expectJson(host.desktop('model-chat/open', input), 400)).error, 'caileme-token-needs-limits')
+  quota.unlimited_quota = false
+  const savedExpiry = quota.expires_at
+  quota.expires_at = 0
+  assert.equal((await expectJson(host.desktop('model-chat/open', input), 400)).error, 'caileme-token-needs-limits')
+  quota.expires_at = savedExpiry
+  const { login } = await expectJson(host.desktop('model-chat/caileme-login/start', { roomId: room.id, budget: 1 }))
+  assert.equal(login.status, 'waiting')
+  const authorization = new URL(login.url)
+  assert.equal(authorization.origin + authorization.pathname, 'https://ai.caileme.top/authorize')
+  assert.equal(authorization.searchParams.get('profile'), 'pkce')
+  assert.equal(authorization.searchParams.get('default_quota'), '1')
+  const callback = new URL(authorization.searchParams.get('redirect_uri'))
+  callback.searchParams.set('state', 'wrong-state')
+  assert.equal((await realFetch(callback)).status, 400)
+  assert.equal(redeem, undefined)
+  callback.searchParams.set('state', authorization.searchParams.get('state'))
+  callback.searchParams.set('code', 'fixture-authorization-code')
+  assert.equal((await realFetch(callback)).status, 200)
+  assert.equal(redeem.code, 'fixture-authorization-code')
+  assert.equal(redeem.redirect_uri, authorization.searchParams.get('redirect_uri'))
+  const { createHash } = await import('node:crypto')
+  assert.equal(createHash('sha256').update(redeem.code_verifier).digest('base64url'), authorization.searchParams.get('code_challenge'))
+  const ready = await expectJson(host.desktop('model-chat/caileme-login?roomId=' + room.id))
+  assert.deepEqual(ready.login, { status: 'ready', models: ['fixture-chat'] })
+  const { share } = await expectJson(host.desktop('model-chat/open', { roomId: room.id, source: 'caileme', model: 'fixture-chat' }))
+  assert.ok(!JSON.stringify(share).includes(fixtureKey))
+  assert.match(share.qr, /^data:image\/svg\+xml/)
+  assert.equal(share.expiresAt, quota.expires_at * 1000)
+  const link = new URL(share.url)
+  assert.equal(link.pathname, '/chat')
+  assert.match(link.hash, /^#[a-f0-9]{48}$/)
+  assert.equal(link.search, '')
+  function browser(path, ticket, body) {
+    return new Promise((resolve, reject) => {
+      const request = httpRequest({
+        hostname: link.hostname, port: link.port, path, method: body ? 'POST' : 'GET',
+        headers: { host: link.host, 'x-nextseat-chat': ticket, 'content-type': 'application/json' },
+      }, async (response) => {
+        try {
+          const buffers = []
+          for await (const chunk of response) buffers.push(chunk)
+          resolve(new Response(Buffer.concat(buffers), { status: response.statusCode, headers: response.headers }))
+        } catch (error) { reject(error) }
+      })
+      request.once('error', reject)
+      request.end(body && JSON.stringify(body))
+    })
+  }
+  const page = await browser('/chat', '')
+  assert.equal(page.status, 200)
+  assert.match(await page.text(), /<textarea/)
+  assert.equal((await browser('/chat/state', new URL(room.joinUrl).searchParams.get('k'))).status, 410)
+  const ticket = link.hash.slice(1)
+  assert.equal((await expectJson(browser('/chat/state', ticket))).remaining, 2500)
+  assert.equal((await expectJson(browser('/chat/send', ticket, { messages: [{ role: 'system', content: 'Hi' }] }), 400)).error, 'chat-invalid-message')
+  const message = { messages: [{ role: 'user', content: 'Hi' }], model: bannedModel }
+  assert.equal((await expectJson(browser('/chat/send', ticket, message))).reply, 'Hello from the fixture.')
+  assert.equal(calls[0].model, 'fixture-chat')
+  quota.total_available = 0
+  assert.equal((await expectJson(browser('/chat/send', ticket, message), 402)).error, 'chat-quota-used')
+  assert.equal(calls.length, 1)
+  quota.total_available = 1000
+  assert.equal((await expectJson(browser('/chat/send', ticket, message), 402)).error, 'chat-quota-used')
+  await expectJson(host.desktop('model-chat/stop', { roomId: room.id }))
+  assert.equal((await browser('/chat/state', ticket)).status, 410)
+  quota.expires_at = savedExpiry
+  const reopened = await expectJson(host.desktop('model-chat/open', input))
+  const reopenedTicket = new URL(reopened.share.url).hash.slice(1)
+  quota.expires_at = Math.floor(Date.now() / 1000) - 1
+  assert.equal((await expectJson(browser('/chat/send', reopenedTicket, message), 410)).error, 'chat-ended')
+  await expectJson(host.desktop('close', { roomId: room.id }))
+  assert.equal((await browser('/chat/state', reopenedTicket)).status, 410)
 })
 
 test('keeps desktop drafts and private shares bound to their destination', async (t) => {
@@ -1102,4 +1227,55 @@ test('streams attachments above the native picker limit through the browser inbo
   const response = await desktop('remote-inbox/file?id=' + item.id)
   assert.equal(response.status, 200)
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes)
+})
+
+
+test('accepts base64 chunk uploads from the app bridge', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const host = await startHost(t, directory)
+  const { room } = await expectJson(host.desktop('open', { name: 'Bridge upload' }))
+  const token = new URL(room.joinUrl).searchParams.get('k')
+  const guestUrl = (action, params = {}) => {
+    const url = new URL(`/api/room/${room.code}/${action}`, room.joinUrl)
+    url.hostname = '127.0.0.1'
+    url.search = new URLSearchParams({ k: token, g: 'g-bridge', n: '手机访客', ...params })
+    return url
+  }
+  const body = Buffer.concat([Buffer.from('桥上传的分片内容。'), randomBytes(300 * 1024)])
+  const json = (url, payload) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+
+  const init = await expectJson(json(guestUrl('upload-init'), { name: 'bridge.bin', size: body.length, encoding: 'base64' }))
+  assert.ok(init.uploadId)
+  assert.equal(init.encoding, 'base64')
+
+  const chunk = 128 * 1024
+  for (let index = 0, offset = 0; offset < body.length; index += 1, offset += chunk) {
+    const piece = body.subarray(offset, Math.min(offset + chunk, body.length))
+    const chunkUrl = guestUrl('upload-chunk', { up: init.uploadId, i: String(index) })
+    const chunkRes = await json(chunkUrl, { up: init.uploadId, i: index, data: piece.toString('base64') })
+    const chunkBody = await chunkRes.json().catch(() => null)
+    assert.equal(chunkRes.status, 200, 'CHUNK ' + index + ' ' + chunkUrl.href + ' ' + JSON.stringify(chunkBody))
+    assert.equal(chunkBody.chunks, index + 1)
+  }
+
+  const { createHash } = await import('node:crypto')
+  const done = await expectJson(json(guestUrl('upload-finish', { up: init.uploadId }), { up: init.uploadId }))
+  assert.equal(done.item.size, body.length)
+  const download = await fetch(guestUrl('download/' + done.item.id))
+  assert.equal(download.status, 200)
+  const saved = Buffer.from(await download.arrayBuffer())
+  assert.deepEqual(saved, body)
+  assert.equal(done.item.sha256, createHash('sha256').update(saved).digest('hex').slice(0, 16))
+})
+
+
+test('lists every installed plugin with ui and portable flags', async (t) => {
+  const directory = await fixtureDirectory(t)
+  const host = await startHost(t, directory)
+  const data = await expectJson(host.desktop('plugins?language=zh'))
+  assert.equal(data.available, true)
+  assert.deepEqual(data.installed.map(({ name }) => name), ['example-dsh-addon'])
+  assert.equal(data.installed[0].portable, true)
+  assert.equal(data.installed[0].ui, false)
+  assert.equal(data.entries.length, 1)
 })

@@ -186,6 +186,23 @@
       <ol id="install-items" class="entries"></ol>
     </section>
 
+    <section id="room-view" data-sheet-panel hidden>
+      <p id="room-view-state" class="form-hint">已接入房间，内容只对房间内的人可见。</p>
+      <h3 id="room-view-name"></h3>
+      <p id="room-view-meta" class="form-hint"></p>
+      <ul id="room-view-items" class="catalog"></ul>
+      <p id="room-view-empty" class="form-hint" hidden>房间里还没有内容。</p>
+      <form id="room-view-send" autocomplete="off">
+        <label class="sr-only" for="room-view-text">发送到房间</label>
+        <input id="room-view-text" name="text" maxlength="2000" placeholder="写条留言…">
+        <button class="primary" type="submit">发到房间</button>
+      </form>
+      <div class="links" id="room-view-actions">
+        <button id="room-view-file" type="button">发文件给房间</button>
+      </div>
+      <p id="room-view-browser-row" class="form-hint" hidden><a id="room-view-browser" href="#" target="_blank" rel="noopener noreferrer">在浏览器打开这个房间</a></p>
+    </section>
+
     <section id="room-panel" data-sheet-panel hidden>
       <p id="room-loading">正在读取所选电脑的房间…</p>
       <fieldset id="room-controls" aria-label="访客房间管理" disabled>
