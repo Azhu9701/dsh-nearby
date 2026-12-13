@@ -1811,6 +1811,20 @@ function bundleLabel(value, language) {
 }
 
 /** 本机已装、且别人能照着装的插件。 */
+async function pluginHasUi(name) {
+  const profiles = await fsp.readdir(join(DSH_DIR, 'profiles')).catch(() => [])
+  for (const profile of profiles) {
+    const file = join(DSH_DIR, 'profiles', profile, 'node_modules', name, 'package.json')
+    try {
+      const data = JSON.parse(await fsp.readFile(file, 'utf8'))
+      if (data?.dsh?.client) return true
+    } catch {
+      /* 该 profile 没装这个插件 */
+    }
+  }
+  return false
+}
+
 async function collectPlugins(ctx, language = 'en') {
   const manager = getPluginManager(ctx)
   if (!manager) return { available: false, entries: [], skipped: [] }
@@ -1844,6 +1858,7 @@ async function collectPlugins(ctx, language = 'en') {
       enabled: entry.enabled,
       title: bundleLabel(b.meta?.title, language) || name,
       description: (bundleLabel(b.meta?.description, language) || bundleLabel(b.description, language)).slice(0, 160),
+      ui: await pluginHasUi(entry.name),
     })
   }
   entries.sort((a, b) => a.name.localeCompare(b.name))
@@ -3035,6 +3050,40 @@ async function hostPlugins(req, res, mobile = false) {
     sendJson(res, 200, { ok: true, ...out })
   } catch (err) {
     sendJson(res, 500, { ok: false, error: 'list-failed', detail: String(err && err.message) })
+  }
+}
+
+async function hostSetPluginEnabled(req, res) {
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+    return
+  }
+  if (!hostHeaderOk(req)) {
+    sendJson(res, 403, { ok: false, error: 'forbidden' })
+    return
+  }
+  let body = {}
+  try {
+    body = await readJsonBody(req, 8 * 1024)
+  } catch {
+    sendJson(res, 400, { ok: false, error: 'bad-request' })
+    return
+  }
+  const name = typeof body?.name === 'string' ? body.name.trim() : ''
+  if (!name) {
+    sendJson(res, 400, { ok: false, error: 'bad-name' })
+    return
+  }
+  const manager = getPluginManager(hostCtx)
+  if (!manager || typeof manager.setBundleEnabled !== 'function') {
+    sendJson(res, 500, { ok: false, error: 'manager-unavailable' })
+    return
+  }
+  try {
+    await manager.setBundleEnabled(name, body?.enabled === true)
+    sendJson(res, 200, { ok: true, name, enabled: body?.enabled === true })
+  } catch (error) {
+    sendJson(res, 500, { ok: false, error: 'toggle-failed', detail: String(error && error.message) })
   }
 }
 
@@ -4389,6 +4438,7 @@ export function apply(ctx) {
     ['/dsh-nearby/api/import', hostImport],
     ['/dsh-nearby/api/file', hostFile],
     ['/dsh-nearby/api/plugins', hostPlugins],
+    ['/dsh-nearby/api/plugins/enabled', hostSetPluginEnabled],
     ['/dsh-nearby/api/export-plugins', hostExportPlugins],
     ['/dsh-nearby/api/preview-plugins', hostPreviewPlugins],
     ['/dsh-nearby/api/apply-plugins', hostApplyPlugins],

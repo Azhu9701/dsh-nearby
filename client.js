@@ -44,7 +44,12 @@ window.__ModuleLoader__.load({
       pluginBubbleShare: ['复制插件码', 'Copy plugin code'],
       pluginBubbleCopied: ['已复制 {name} 的插件码，可以发到邻座房间。', 'Copied the code for {name}. Paste it into a NextSeat room.'],
       pluginBubbleCopyFailed: ['复制失败，请重试。', 'Could not copy. Try again.'],
-      pluginBubbleOpen: ['打开邻座面板', 'Open NextSeat panel'],
+      pluginBubbleOpen: ['打开', 'Open'],
+      pluginBubbleOpenPanel: ['打开邻座面板', 'Open NextSeat panel'],
+      pluginBubbleUsable: ['可直接使用', 'Ready to open'],
+      pluginBubbleBackground: ['后台插件', 'Background plugins'],
+      pluginBubbleToggleFailed: ['开关没有生效，请重试。', 'The toggle did not apply. Try again.'],
+      pluginBubbleDraggable: ['允许拖动气泡', 'Allow dragging the bubble'],
       pluginBubbleShow: ['在会话左侧显示插件气泡', 'Show the plugin bubble beside the conversation'],
       pluginBubbleOff: ['未启用', 'disabled'],
       joinCode: ['房间码或邀请链接', 'Room code or invite link'],
@@ -3728,12 +3733,16 @@ window.__ModuleLoader__.load({
       .dn-plugin-bubble:hover { background: var(--dsw-alias-interactive-bg-hover); }
       .dn-plugin-bubble:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
       .dn-plugin-panel {
-        position: fixed; left: 52px; top: 30%; z-index: 41; width: min(340px, calc(100vw - 72px));
-        max-height: min(64vh, 480px); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+        position: fixed; z-index: 41; width: min(340px, calc(100vw - 72px));
+        max-height: min(64vh, 480px); display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
         gap: 8px; padding: 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px;
         background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary);
         box-shadow: 0 18px 45px -22px rgb(0 0 0 / .35); font: inherit; font-size: 13px;
       }
+      .dn-plugin-item-actions { display: flex; gap: 4px; flex: none; }
+      .dn-plugin-group { border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 6px; margin-top: 2px; }
+      .dn-plugin-group summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: 12px; padding: 3px 0; }
+      .dn-plugin-bubble.dragging { user-select: none; }
       .dn-plugin-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       .dn-plugin-panel-list { overflow: auto; overscroll-behavior: contain; display: grid; gap: 2px; scrollbar-width: thin; }
       .dn-plugin-item {
@@ -3824,6 +3833,8 @@ window.__ModuleLoader__.load({
     }
 
     const PLUGIN_BUBBLE_KEY = 'dsh-nearby.plugin-bubble'
+    const PLUGIN_BUBBLE_POS_KEY = 'dsh-nearby.bubble-pos'
+    const PLUGIN_BUBBLE_DRAG_KEY = 'dsh-nearby.bubble-drag'
 
     function pluginBubbleHidden() {
       try { return globalThis.localStorage?.getItem(PLUGIN_BUBBLE_KEY) === 'off' } catch { return false }
@@ -3834,16 +3845,28 @@ window.__ModuleLoader__.load({
       window.dispatchEvent(new CustomEvent('dsh-nearby-bubble'))
     }
 
-    function PluginBubblePanel({ t, go, onClose }) {
+    function pluginBubbleDraggable() {
+      try { return globalThis.localStorage?.getItem(PLUGIN_BUBBLE_DRAG_KEY) !== 'off' } catch { return true }
+    }
+
+    function setPluginBubbleDraggable(enabled) {
+      try { globalThis.localStorage?.setItem(PLUGIN_BUBBLE_DRAG_KEY, enabled ? 'on' : 'off') } catch { /* 内存态即可 */ }
+      window.dispatchEvent(new CustomEvent('dsh-nearby-bubble'))
+    }
+
+    function PluginBubblePanel({ t, go, openPanel, onClose, anchorLeft, anchorTop }) {
       const source = useOnce('/plugins?' + new URLSearchParams({ language: 'zh' }), 'open')
       const action = useAction()
       const [filter, setFilter] = useState('')
       const [note, setNote] = useState('')
+      const [showBackground, setShowBackground] = useState(false)
       const entries = (source.data?.entries || []).filter((entry) => {
         const needle = filter.trim().toLowerCase()
         if (!needle) return true
         return (entry.title || '').toLowerCase().includes(needle) || entry.name.toLowerCase().includes(needle)
       })
+      const usable = entries.filter((entry) => entry.ui === true)
+      const background = entries.filter((entry) => entry.ui !== true)
       async function share(entry) {
         await action.run(async () => {
           const result = await post('/export-plugins', { names: [entry.name] })
@@ -3855,29 +3878,57 @@ window.__ModuleLoader__.load({
             setNote(t('pluginBubbleCopyFailed'))
           }
         })
+        source.retry?.()
       }
-      return h('div', { className: 'dn-plugin-panel', role: 'dialog', 'aria-label': t('pluginBubbleTitle') },
+      async function toggle(entry, enabled) {
+        await action.run(async () => {
+          await post('/plugins/enabled', { name: entry.name, enabled })
+          source.retry?.()
+        }, () => t('pluginBubbleToggleFailed'))
+      }
+      function itemCopy(entry) {
+        return h('div', { className: 'dn-plugin-item-copy' },
+          h('strong', null, entry.title || entry.name),
+          h('small', null, [entry.name + (entry.version ? ' · ' + entry.version : ''), entry.enabled === false ? t('pluginBubbleOff') : ''].filter(Boolean).join(' ')),
+          entry.description ? h('small', null, entry.description) : null,
+        )
+      }
+      return h('div', { className: 'dn-plugin-panel', role: 'dialog', 'aria-label': t('pluginBubbleTitle'),
+        style: { left: anchorLeft + 'px', top: anchorTop + 'px' },
+      },
         h('div', { className: 'dn-plugin-panel-head' },
           h('strong', null, t('pluginBubbleTitle')),
           h('button', { type: 'button', className: 'dn-btn naked icon', 'aria-label': t('dismiss'), onClick: onClose }, h(Icon, { name: 'close' })),
         ),
         note ? h(Notice, null, note) : null,
+        action.error ? h(Notice, { error: true }, action.error) : null,
         h('input', { className: 'dn-input', type: 'search', value: filter, placeholder: t('search'),
           onChange: (event) => setFilter(event.target.value) }),
         h('div', { className: 'dn-plugin-panel-list' },
           source.error ? h(Notice, { error: true }, t('listError')) : null,
           source.data && !entries.length ? h('small', null, t(source.data.available === false ? 'noPluginManager' : 'noPortablePlugins')) : null,
-          entries.map((entry) => h('div', { key: entry.name, className: 'dn-plugin-item' },
-            h('div', { className: 'dn-plugin-item-copy' },
-              h('strong', null, entry.title || entry.name),
-              h('small', null, [entry.name + (entry.version ? ' · ' + entry.version : ''), entry.enabled === false ? t('pluginBubbleOff') : ''].filter(Boolean).join(' ')),
-              entry.description ? h('small', null, entry.description) : null,
+          usable.map((entry) => h('div', { key: entry.name, className: 'dn-plugin-item' },
+            itemCopy(entry),
+            h('div', { className: 'dn-plugin-item-actions' },
+              h(Button, { variant: 'small', disabled: action.busy,
+                onClick: () => { openPanel?.(entry.name); onClose() } }, t('pluginBubbleOpen')),
+              h(Button, { variant: 'small', disabled: action.busy, onClick: () => void share(entry) }, t('pluginBubbleShare')),
             ),
-            h(Button, { variant: 'small', disabled: action.busy, onClick: () => void share(entry) }, t('pluginBubbleShare')),
           )),
+          background.length ? h('details', { className: 'dn-plugin-group' },
+            h('summary', null, `${t('pluginBubbleBackground')}（${background.length}）`),
+            background.map((entry) => h('div', { key: entry.name, className: 'dn-plugin-item' },
+              itemCopy(entry),
+              h('label', { className: 'dn-check' }, h('input', {
+                type: 'checkbox', role: 'switch', checked: entry.enabled !== false,
+                disabled: action.busy,
+                onChange: (event) => void toggle(entry, event.target.checked),
+              })),
+            )),
+          ) : null,
         ),
         h('div', { className: 'dn-form-actions' },
-          h(Button, { variant: 'small', onClick: () => { onClose(); go?.() } }, t('pluginBubbleOpen')),
+          h(Button, { variant: 'small', onClick: () => { onClose(); go?.() } }, t('pluginBubbleOpenPanel')),
           h('label', { className: 'dn-check' }, h('input', {
             type: 'checkbox', role: 'switch', checked: true,
             onChange: (event) => { if (!event.target.checked) { setPluginBubbleVisible(false); onClose() } },
@@ -3886,23 +3937,76 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function PluginBubble({ panelLocale, go }) {
+    function PluginBubble({ panelLocale, go, openPanel }) {
       const { t } = useLabels(panelLocale, PANEL_LABELS)
       const [open, setOpen] = useState(false)
       const [hidden, setHidden] = useState(pluginBubbleHidden)
+      const [draggable, setDraggable] = useState(pluginBubbleDraggable)
+      const [dragging, setDragging] = useState(false)
+      const moved = useRef(false)
+      const [pos, setPos] = useState(() => {
+        try {
+          const saved = JSON.parse(globalThis.localStorage?.getItem(PLUGIN_BUBBLE_POS_KEY) || 'null')
+          if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return saved
+        } catch {
+          /* 用默认位置 */
+        }
+        return { x: 288, y: Math.max(24, Math.round(window.innerHeight * 0.42)) }
+      })
       useEffect(() => {
-        const refresh = () => setHidden(pluginBubbleHidden())
+        const refresh = () => {
+          setHidden(pluginBubbleHidden())
+          setDraggable(pluginBubbleDraggable())
+        }
         window.addEventListener('dsh-nearby-bubble', refresh)
         return () => window.removeEventListener('dsh-nearby-bubble', refresh)
       }, [])
       if (hidden) return null
+      function startDrag(event) {
+        if (!draggable) return
+        const startX = event.clientX
+        const startY = event.clientY
+        const from = pos
+        moved.current = false
+        setDragging(true)
+        const clamp = (value, base, delta, limit) => Math.max(6, Math.min(limit - 42, base + delta))
+        const move = (e) => {
+          if (Math.abs(e.clientX - startX) > 4 || Math.abs(e.clientY - startY) > 4) moved.current = true
+          setPos({
+            x: clamp(e.clientX, from.x, e.clientX - startX, window.innerWidth),
+            y: clamp(e.clientY, from.y, e.clientY - startY, window.innerHeight),
+          })
+        }
+        const up = (e) => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          setDragging(false)
+          try {
+            globalThis.localStorage?.setItem(PLUGIN_BUBBLE_POS_KEY, JSON.stringify({
+              x: clamp(e.clientX, from.x, e.clientX - startX, window.innerWidth),
+              y: clamp(e.clientY, from.y, e.clientY - startY, window.innerHeight),
+            }))
+          } catch {
+            /* 不保存位置 */
+          }
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      }
+      const panelLeft = pos.x + 44 + 340 > window.innerWidth ? Math.max(8, pos.x - 356) : pos.x + 44
+      const panelTop = Math.max(8, Math.min(pos.y - 24, window.innerHeight - 380))
       return h(React.Fragment, null,
         h('style', null, CONVERSATION_LIBRARY_CSS),
-        h('button', { type: 'button', className: 'dn-plugin-bubble', 'aria-label': t('pluginBubbleTitle'),
-          title: t('pluginBubbleTitle'), 'aria-expanded': open, 'aria-haspopup': 'dialog',
-          onClick: () => setOpen((current) => !current),
+        h('button', { type: 'button', className: 'dn-plugin-bubble' + (dragging ? ' dragging' : ''),
+          style: { left: pos.x + 'px', top: pos.y + 'px', cursor: draggable ? (dragging ? 'grabbing' : 'grab') : 'pointer' },
+          'aria-label': t('pluginBubbleTitle'), title: t('pluginBubbleTitle'), 'aria-expanded': open, 'aria-haspopup': 'dialog',
+          onPointerDown: startDrag,
+          onClick: () => {
+            if (moved.current) { moved.current = false; return }
+            setOpen((current) => !current)
+          },
         }, h(Icon, { name: 'plugin', size: 16 })),
-        open ? h(PluginBubblePanel, { t, go, onClose: () => setOpen(false) }) : null,
+        open ? h(PluginBubblePanel, { t, go, openPanel, onClose: () => setOpen(false), anchorLeft: panelLeft, anchorTop: panelTop }) : null,
       )
     }
 
@@ -3910,6 +4014,7 @@ window.__ModuleLoader__.load({
       const id = useId()
       const [open, setOpen] = useState(false)
       const [show, setShow] = useState(() => !pluginBubbleHidden())
+      const [draggable, setDraggable] = useState(pluginBubbleDraggable)
       const dialog = useRef(null)
       useEffect(() => {
         const node = dialog.current
@@ -3920,6 +4025,10 @@ window.__ModuleLoader__.load({
       function change(visible) {
         setShow(visible)
         setPluginBubbleVisible(visible)
+      }
+      function changeDrag(enabled) {
+        setDraggable(enabled)
+        setPluginBubbleDraggable(enabled)
       }
       return h(React.Fragment, null,
         h('style', null, CSS),
@@ -3935,6 +4044,9 @@ window.__ModuleLoader__.load({
             h('label', { className: 'dn-check' }, h('input', {
               type: 'checkbox', role: 'switch', checked: show, onChange: (event) => change(event.target.checked),
             }), t('pluginBubbleShow')),
+            h('label', { className: 'dn-check' }, h('input', {
+              type: 'checkbox', role: 'switch', checked: draggable, onChange: (event) => changeDrag(event.target.checked),
+            }), t('pluginBubbleDraggable')),
             h('small', null, t('appSettingsHint')),
           ),
         ),
@@ -4196,7 +4308,8 @@ window.__ModuleLoader__.load({
               updated: libraryBridge.updated,
             }) : null)
           yield ctx.slots.register({ name: headerUtilities, id: 'dsh-nearby-bubble', order: 9 },
-            ({ sessionId }) => sessionId ? h(PluginBubble, { key: 'dsh-nearby-bubble', panelLocale, go }) : null)
+            ({ sessionId }) => sessionId ? h(PluginBubble, { key: 'dsh-nearby-bubble', panelLocale, go,
+              openPanel: (name) => { const layout = ctx.get?.('layout'); layout?.selectPanel?.(name) } }) : null)
         })
         const fileActions = 'deliverables.file.actions'
         ctx.slots.inject(fileActions, () => ctx.slots.register({ name: fileActions, id: 'dsh-nearby-save-file', order: 60 },
