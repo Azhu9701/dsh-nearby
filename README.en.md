@@ -114,6 +114,8 @@ A floating bubble sits on the left edge of a DSH conversation and opens a list o
 - Plugins without any UI stay in a collapsed "Background plugins" group with just their name and an enable switch.
 - The bubble can be dragged and remembers its position. Use **NextSeat settings** in the panel sidebar to hide the bubble or turn dragging off.
 
+The panel header has two buttons: **Reload plugins** swaps plugin code and rebuilds the interface without interrupting a running reply (needs dsh-unlag installed); **Restart DSH** quits and reopens the app, keeping conversation history.
+
 These preferences stay on your computer.
 
 ### Share plugin sets and local plugins
