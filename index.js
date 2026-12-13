@@ -3110,6 +3110,29 @@ async function hostSetPluginEnabled(req, res) {
   }
 }
 
+async function hostRestartApp(req, res) {
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+    return
+  }
+  if (!hostHeaderOk(req)) {
+    sendJson(res, 403, { ok: false, error: 'forbidden' })
+    return
+  }
+  sendJson(res, 200, { ok: true, restarting: true })
+  setTimeout(() => {
+    try {
+      const appName = process.execPath.includes('.app/')
+        ? process.execPath.split('.app/')[0].split('/').pop()
+        : 'DeepSeek Harness'
+      const script = `osascript -e 'tell application "${appName}" to quit' || true; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "${appName}.app" >/dev/null 2>&1 || break; sleep 0.5; done; open -a "${appName}"`
+      spawn('bash', ['-c', script], { detached: true, stdio: 'ignore' }).unref()
+    } catch {
+      /* 重启失败时交给用户手动操作 */
+    }
+  }, 500)
+}
+
 async function hostExportPlugins(req, res) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
@@ -4462,6 +4485,7 @@ export function apply(ctx) {
     ['/dsh-nearby/api/file', hostFile],
     ['/dsh-nearby/api/plugins', hostPlugins],
     ['/dsh-nearby/api/plugins/enabled', hostSetPluginEnabled],
+    ['/dsh-nearby/api/restart-app', hostRestartApp],
     ['/dsh-nearby/api/export-plugins', hostExportPlugins],
     ['/dsh-nearby/api/preview-plugins', hostPreviewPlugins],
     ['/dsh-nearby/api/apply-plugins', hostApplyPlugins],
